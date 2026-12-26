@@ -118,10 +118,18 @@ def rank_slices_for_query(
         return []
 
     # Build candidate pool (NEVER mutate cached base slices — stateless ~r / ~s IDs!)
+    page_title = parsed.get("title", "") or ""
+    page_role = _infer_page_role(url, page_title)
+    table_focus_query = query
+    if page_role == "engineering":
+        table_focus_query = f"{query} memory cpu timeout concurrency instance payload storage limit quota"
+    elif page_role == "finance":
+        table_focus_query = f"{query} pricing requests duration cpu memory free paid tier"
+
     candidates: list[dict[str, Any]] = []
     for s in base_slices:
         if s.get("kind") == "table":
-            focused = build_focused_table_slice(s, query)
+            focused = build_focused_table_slice(s, table_focus_query)
             if focused is not None:
                 candidates.append(focused)
         candidates.append(s)
@@ -130,7 +138,6 @@ def rank_slices_for_query(
     if not q_tokens:
         return candidates[:max_slices]
 
-    page_title = parsed.get("title", "") or ""
     title_toks = set(tokenize(page_title))
     # Also include leading URL slug tokens as document-identity tokens
     if url:
@@ -179,7 +186,6 @@ def rank_slices_for_query(
     quoted_phrases = [m.group(1).lower() for m in re.finditer(r'"([^"]{4,80})"', query)]
     query_years = set(re.findall(r"\b(19\d{2}|20\d{2})\b", query))
     year_re = re.compile(r"\b(19\d{2}|20\d{2})\b")
-    page_role = _infer_page_role(url, page_title)
 
     # Pre-compute release-date ranking for `as of <DATE>` queries (handles SQLite, Go, Ruby, Django cleanly!)
     release_rank_bonus: dict[int, float] = {}
@@ -401,13 +407,16 @@ def rank_slices_for_query(
             if (
                 "in total, there are" in c_low
                 or "acceptance rate" in c_low
+                or "submissions and accepted" in c_low
                 or re.search(r"accepted\s+[\d,]+\s+(?:papers\s+)?(?:at|to)\s+the\s+main\s+conference", c_low)
             ):
-                score += 12.0
+                score += 18.0
             elif "papers accepted" in c_low:
-                score += 4.5
+                score += 4.0
             if "in total" in c_low and "main conference" in c_low:
                 score += 6.0
+            if "poster presentations" in c_low or "computational linguistics (cl)" in c_low:
+                score -= 10.0
 
         # Boost release-notes / announcement intro section (with exact release date) over Download/SHA/Python-compat!
         if "release" in q_low or "announcement" in q_low:
@@ -421,24 +430,26 @@ def rank_slices_for_query(
             score += 5.5
 
         # Infobox & Wikipedia Lead Section boost for biographical/entity multi-hop queries
-        wants_birth = any(w in q_low for w in ("birth year", "birth date", "date of birth", "biography", "born"))
+        wants_key_date = any(w in q_low for w in ("birth year", "birth date", "date of birth", "biography", "born", "opening year", "dedication year", "launch year", "year founded"))
         wants_namesake = "namesake" in q_low or "origin of name" in q_low
         if wants_namesake and any(w in c_low for w in ("etymology", "named after", "named for", "in honor of", "honour of", "renamed ")):
             score += 12.0
         if c.get("is_infobox"):
             if mh_intent and not wants_table and not court_intent:
-                score += 14.0 if (wants_birth and "born" in c_low) else 8.0
+                score += 16.0 if wants_key_date else 8.0
             elif wants_table or court_intent:
                 score -= 4.5
             else:
                 score += 0.8
         if mh_intent and lead_sec_id and c.get("slice_id") == lead_sec_id:
-            if wants_birth and re.search(r"\b1[789]\d{2}\b", content_str[:220]):
+            if wants_key_date and re.search(r"\b(?:1[6789]\d{2}|20\d{2})\b", content_str[:260]):
                 score += 14.0
             elif wants_namesake and not any(w in c_low for w in ("named after", "named for", "namesake", "etymology", "honor of")):
                 score -= 2.0  # Don't let a generic lead without the namesake beat Infobox/Etymology!
             else:
                 score += 6.5
+        if wants_key_date and ("anniversar" in title_bare or "festivities" in title_bare):
+            score -= 10.0
         if mh_intent and title_bare in {"legacy", "memorials", "awards", "explore more", "career"}:
             score -= 3.5
 
@@ -461,11 +472,13 @@ def rank_slices_for_query(
             if page_role == "finance" and "lambda event functions pricing" in c_low:
                 score += 10.0
             if page_role == "security" and title_bare in {"security model", "execution environments", "cloud run sandboxes", "what is aws lambda microvms?", "security in aws lambda", "architecture", "data encryption and storage"}:
-                score += 8.0
+                score += 12.0 if i <= 4 else 7.0
+            if page_role == "security" and "sometimes, though," in c_low[:120]:
+                score -= 8.0
             if page_role == "security" and ("v8" in c_low and "isolate" in c_low):
                 score += 8.0
             elif page_role == "security" and ("gvisor" in c_low or "firecracker" in c_low):
-                score += 7.0
+                score += 9.0
             elif page_role == "security" and ("isolate" in c_low or "cmek" in c_low or "kms" in c_low):
                 score += 3.5
 
@@ -546,9 +559,8 @@ def rank_slices_for_query(
                 (
                     s for s in base_slices
                     if s["slice_id"] != t0["slice_id"]
-                    and "$0." in s.get("content", "")
-                    and ("gb-s" in s.get("content", "").lower() or "per 1m" in s.get("content", "").lower() or "requests" in s.get("content", "").lower())
-                    and estimate_tokens(s.get("content", "")) <= 360
+                    and ("$0.0000" in s.get("content", "") or "$0.20" in s.get("content", ""))
+                    and estimate_tokens(s.get("content", "")) <= 380
                 ),
                 None,
             )

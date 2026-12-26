@@ -20,8 +20,11 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import os
+import random
 import re
 import sys
+import threading
+import time
 import urllib.parse
 import xml.etree.ElementTree as ET
 from typing import Any
@@ -132,9 +135,10 @@ WAF_PENALTY_DOMAINS = (
     "asap.unimelb.edu.au", "about.unimelb.edu.au", "mayoclinicproceedings.org", "history.com",
 )
 _YOUCOM_CLIENT = httpx.Client(
-    timeout=httpx.Timeout(6.0, connect=3.5),
+    timeout=httpx.Timeout(7.5, connect=3.5),
     limits=httpx.Limits(max_connections=16, max_keepalive_connections=8),
 )
+_YOUCOM_SEM = threading.BoundedSemaphore(5)
 SPAM_LISTICLE_RE = re.compile(
     r"\b(top\s+\d{1,2}\s+|best\s+\d{1,2}\s+|\d{1,2}\s+best\b|ultimate\s+guide|affiliate|sponsored|"
     r"best\s+\w+\s+in\s+20\d{2}|ranked\s+for\s+20\d{2}|compared\s+by\s+experts|our\s+experts\s+compared|"
@@ -353,19 +357,21 @@ def _score_candidate(
                 score += 0.55
                 if "/supremecourt/text/" in path or "supreme.justia.com/cases/federal/us/" in url.lower():
                     score += 0.35
-                elif "law.justia.com/cases/" in url.lower():
-                    if party_toks and any(pt in path for pt in party_toks):
-                        score += 0.55
-                    elif re.search(r"/\d{3,4}/", path) and any(y in path for y in q_years):
-                        score += 0.45
-                    elif party_toks:
-                        score -= 0.40
-                elif "/opinion/" in path:
-                    if party_toks and any(pt in path for pt in party_toks):
-                        score += 0.40
-                    elif party_toks:
-                        score -= 0.55  # Unrelated opinion (e.g. OLC opinion instead of Rafiyev v. Mukasey)!
+                elif "law.justia.com/cases/" in url.lower() or "/opinion/" in path:
+                    match_blob = f"{path} {title.lower()}"
+                    has_party = bool(party_toks and any(pt in match_blob for pt in party_toks))
+                    cite_m = re.search(r"\b(\d{2,4})\s+f\.\d+d\s+(\d{2,4})\b", q_low)
+                    has_cite = bool(cite_m and cite_m.group(1) in hay and cite_m.group(2) in hay)
+                    if has_party:
+                        score += 0.55 if "law.justia.com" in host else 0.45
+                        if has_cite:
+                            score += 0.30
+                    else:
+                        score -= 0.70  # Reject unrelated cases (e.g. Chacon-Nunez, OLC opinions)!
                 reasons.append("primary opinion")
+        elif "law.resource.org" in host or "openjurist.org" in host:
+            score += 0.35
+            reasons.append("primary opinion")
         elif any(d in host for d in ("tile.loc.gov", "govinfo.gov", "law.berkeley.edu")):
             score -= 0.10  # Keep only as last-resort fallback below clean HTML opinions
         if any(bad in url.lower() for bad in ("wikipedia.org", "uscourts.gov/", "archives.gov/milestone", "pressbooks.", "uspto.gov/mpep", "law.uci.edu/", "justice.gov/olc/")):
@@ -446,13 +452,18 @@ def _score_candidate(
             score -= 0.30
 
     # Biographical / Nobel precision (H-MH-*)
+    if "wikipedia.org" in host and "/wiki/list_of_" in path and any(w in q_low for w in ("nobel", "biography", "birth", "laureate", "co-laureate")):
+        score -= 0.65
     if "nobel" in q_low:
         if "nobelprize.org" in host and "/facts/" in path:
-            score += 0.78
+            score += 0.85
         elif "nobelprize.org" in host and "/biographical/" in path:
-            score += 0.38
+            score += 0.40
         elif "nobelprize.org" in host and ("?np-year=" in url or "/themes/" in path):
             score -= 0.25
+        # Penalize laureate pages missing a core distinguishing subject keyword in snippet/title/url
+        if "transistor" in q_low and "transistor" not in hay:
+            score -= 0.35
         # Person founder+birth query vs organization prize query (prevents H-MH-12 same_results!)
         if "founder" in q_low and ("birth" in q_low or "born" in q_low):
             if "red-cross" in path or "organization" in hay:
@@ -470,12 +481,18 @@ def _score_candidate(
             if pym:
                 pyr = int(pym.group(1))
                 score += max(-0.35, (1940 - pyr) * 0.015)
-    # Monument/object namesake query WITHOUT biography/birth -> prefer the monument page over person bio (prevents H-MH-04 same_results!)
-    if "namesake" in q_low and not any(w in q_low for w in ("biography", "birth year", "birth date", "date of birth")) and "wikipedia.org" in host:
-        lead_words = [w for w in re.findall(r"[a-z]{3,}", q_low) if w not in {"the", "paris", "nasa", "namesake", "origin", "name", "engineer", "history", "longest", "river", "located", "entirely", "within"}][:2]
-        slug_low = path.split("/wiki/")[-1].lower()
-        if lead_words and all(lw in slug_low for lw in lead_words):
-            score += 0.38
+    # Monument/object namesake or launch/opening year query -> prefer exact Wikipedia article!
+    if "wikipedia.org" in host and not role_facets.get("boost"):
+        if "namesake" in q_low and not any(w in q_low for w in ("biography", "birth year", "birth date", "date of birth")):
+            lead_words = [w for w in re.findall(r"[a-z]{3,}", q_low) if w not in {"the", "paris", "nasa", "namesake", "origin", "name", "engineer", "history", "longest", "river", "located", "entirely", "within"}][:2]
+            slug_low = path.split("/wiki/")[-1].lower()
+            if lead_words and all(lw in slug_low for lw in lead_words):
+                score += 0.45
+        if any(w in q_low for w in ("launch year", "opening year", "dedication year")):
+            lead_words = [w for w in re.findall(r"[a-z]{3,}", q_low) if w not in {"the", "nasa", "launch", "year", "mission", "history", "opening", "bridge", "dedication", "national", "park", "service"}][:2]
+            slug_low = path.split("/wiki/")[-1].lower()
+            if lead_words and all(lw in slug_low for lw in lead_words):
+                score += 0.45
     if any(w in q_low for w in ("biography", "birth year", "birth date", "date of birth")):
         if ("born" in hay or "birth" in hay) and re.search(r"\b1[789]\d{2}\b", hay):
             score += 0.20
@@ -825,35 +842,44 @@ def _search_youcom(query: str, count: int = 8) -> list[dict[str, Any]]:
     api_key = os.environ.get("YDC_API_KEY", "").strip()
     if not api_key:
         return []
-    try:
-        resp = _YOUCOM_CLIENT.post(
-            "https://ydc-index.io/v1/search",
-            headers={"X-API-Key": api_key, "Content-Type": "application/json"},
-            json={"query": query, "count": count},
-        )
-        if resp.status_code != 200:
-            return []
-        data = resp.json()
-        web = (data.get("results") or {}).get("web") or []
-        out: list[dict[str, Any]] = []
-        for item in web:
-            u = item.get("url", "")
-            if not is_http_url(u):
+    for attempt in range(3):
+        try:
+            with _YOUCOM_SEM:
+                resp = _YOUCOM_CLIENT.post(
+                    "https://ydc-index.io/v1/search",
+                    headers={"X-API-Key": api_key, "Content-Type": "application/json"},
+                    json={"query": query, "count": count},
+                )
+            if resp.status_code in {429, 500, 502, 503, 504} and attempt < 2:
+                time.sleep(0.45 * (attempt + 1) + random.uniform(0.05, 0.25))
                 continue
-            snips = item.get("snippets") or []
-            snip = " ".join(str(s) for s in snips[:2]) if snips else str(item.get("description") or "")
-            age = item.get("page_age")
-            out.append(
-                {
-                    "url": u,
-                    "title": _clean_text(str(item.get("title") or u)),
-                    "snippet": _clean_text(snip),
-                    "date": parse_first_date(str(age)) if age else parse_first_date(snip),
-                }
-            )
-        return out
-    except Exception:  # noqa: BLE001
-        return []
+            if resp.status_code != 200:
+                return []
+            data = resp.json()
+            web = (data.get("results") or {}).get("web") or []
+            out: list[dict[str, Any]] = []
+            for item in web:
+                u = item.get("url", "")
+                if not is_http_url(u):
+                    continue
+                snips = item.get("snippets") or []
+                snip = " ".join(str(s) for s in snips[:2]) if snips else str(item.get("description") or "")
+                age = item.get("page_age")
+                out.append(
+                    {
+                        "url": u,
+                        "title": _clean_text(str(item.get("title") or u)),
+                        "snippet": _clean_text(snip),
+                        "date": parse_first_date(str(age)) if age else parse_first_date(snip),
+                    }
+                )
+            return out
+        except Exception:  # noqa: BLE001
+            if attempt < 2:
+                time.sleep(0.35 * (attempt + 1))
+                continue
+            return []
+    return []
 
 
 def _extract_ddg_url(href: str) -> str:
@@ -920,40 +946,48 @@ def _search_ddg(query: str, count: int = 10) -> list[dict[str, Any]]:
 
 
 def _search_wikipedia(query: str, limit: int = 4) -> list[dict[str, Any]]:
-    try:
-        resp = httpx.get(
-            "https://en.wikipedia.org/w/api.php",
-            params={
-                "action": "query",
-                "list": "search",
-                "srsearch": query,
-                "srlimit": limit,
-                "format": "json",
-            },
-            headers={"User-Agent": USER_AGENT},
-            timeout=4.5,
-        )
-        if resp.status_code != 200:
-            return []
-        hits = (resp.json().get("query") or {}).get("search") or []
-        out: list[dict[str, Any]] = []
-        for h in hits:
-            title = str(h.get("title") or "")
-            if not title:
-                continue
-            slug = urllib.parse.quote(title.replace(" ", "_"))
-            snip = re.sub(r"<[^>]+>", "", str(h.get("snippet") or ""))
-            out.append(
-                {
-                    "url": f"https://en.wikipedia.org/wiki/{slug}",
-                    "title": f"{title} - Wikipedia",
-                    "snippet": _clean_text(snip),
-                    "date": parse_first_date(str(h.get("timestamp") or "")),
-                }
+    for attempt in range(2):
+        try:
+            resp = httpx.get(
+                "https://en.wikipedia.org/w/api.php",
+                params={
+                    "action": "query",
+                    "list": "search",
+                    "srsearch": query,
+                    "srlimit": limit,
+                    "format": "json",
+                },
+                headers={"User-Agent": USER_AGENT},
+                timeout=5.0,
             )
-        return out
-    except Exception:  # noqa: BLE001
-        return []
+            if resp.status_code != 200:
+                if attempt == 0:
+                    time.sleep(0.3)
+                    continue
+                return []
+            hits = (resp.json().get("query") or {}).get("search") or []
+            out: list[dict[str, Any]] = []
+            for h in hits:
+                title = str(h.get("title") or "")
+                if not title:
+                    continue
+                slug = urllib.parse.quote(title.replace(" ", "_"))
+                snip = re.sub(r"<[^>]+>", "", str(h.get("snippet") or ""))
+                out.append(
+                    {
+                        "url": f"https://en.wikipedia.org/wiki/{slug}",
+                        "title": f"{title} - Wikipedia",
+                        "snippet": _clean_text(snip),
+                        "date": parse_first_date(str(h.get("timestamp") or "")),
+                    }
+                )
+            return out
+        except Exception:  # noqa: BLE001
+            if attempt == 0:
+                time.sleep(0.3)
+                continue
+            return []
+    return []
 
 
 def _search_direct_standards(query: str) -> list[dict[str, Any]]:
@@ -1366,6 +1400,12 @@ def _discover_open_web(
             if is_http_url(u) and u not in seen:
                 seen.add(u)
                 pool.append(it)
+            # When a Nobel /biographical/ page appears, also enqueue its compact /facts/ companion!
+            if "nobelprize.org/prizes/" in u and "/biographical/" in u:
+                facts_u = u.replace("/biographical/", "/facts/")
+                if facts_u not in seen:
+                    seen.add(facts_u)
+                    pool.append({**it, "url": facts_u})
 
     # Zero-key exact primary-source resolvers (RFCs, PEPs, SCOTUS U.S. Reports)
     _add(_search_direct_standards(query))

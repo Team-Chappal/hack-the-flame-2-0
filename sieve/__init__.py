@@ -1,3 +1,3 @@
 """Sieve — Don't dump the web. Sieve the proof."""
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
