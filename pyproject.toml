@@ -1,11 +1,18 @@
 [project]
-name = "hack-the-flame-2-0"
-version = "0.1.0"
-description = "Search engine for AI agents implementing the agent-search/1 contract (Hack the Flame 2.0 — Track 1: Tryproduck)."
+name = "sieve-search"
+version = "0.2.0"
+description = "Sieve — Don't dump the web. Sieve the proof. Search engine for AI agents implementing agent-search/1 (Hack the Flame 2.0 — Track 1: Tryproduck)."
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "httpx>=0.27",
+    "lxml>=5.0",
+    "pymupdf>=1.24",
+]
 
 [project.optional-dependencies]
+browser = [
+    "playwright>=1.45",
+]
 dev = [
     "pytest>=8.0",
 ]
