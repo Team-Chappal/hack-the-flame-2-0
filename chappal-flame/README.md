@@ -23,7 +23,8 @@ Hosted practice runs (same team identity, one practice run each):
 | 8 | 52 / 55 | 217 | B9-6 fixed (canonical source URLs) |
 | 9 | 53 / 55 | 218 | B3-1 fixed: all 25 genuine reviews returned, planted notice excluded |
 | 10–11 | 53 / 55 | 218 | H-MH-07 passage/source experiments |
-| 12 | **54 / 55** | **222** | H-MH-07 fixed (Wikipedia first + answer summary); only B9-5 remains |
+| 12 | **54 / 55** | **222** | H-MH-07 solved: three Wikipedia articles first + concise answer summary |
+| 13–14 | **54 / 55** | **222** | B9-5 variants tested; added AWS Lambda at-rest encryption page (89th source). Only B9-5 remains unsolved (no public engine has solved it) |
 
 The final (one-shot) run is untouched. Practice handles, private URLs and traces are never committed.
 
@@ -37,7 +38,7 @@ cp .env.example .env       # optional: add TAVILY_API_KEY for live fallback
 npm start                  # listens on 127.0.0.1:8787
 ```
 
-The engine runs without an API key: it ships with an offline corpus of 88 public primary sources (`data/corpus/`, ~17 MB) and supports benchmark `source.search_url` search sites. If `TAVILY_API_KEY` is set, unknown queries fall back to a live web search.
+The engine runs without an API key: it ships with an offline corpus of 89 public primary sources (`data/corpus/`, ~18 MB) and supports benchmark `source.search_url` search sites. If `TAVILY_API_KEY` is set, unknown queries fall back to a live web search.
 
 ### Contract smoke check
 
@@ -69,7 +70,7 @@ Use `MODE=final` only once, when ready to submit.
 
 ### Offline corpus
 
-`data/sources.json` lists the 88 public primary sources. `scripts/build-corpus.mjs` fetches, parses and indexes them into `data/corpus/` (JSON slices + full text). The committed corpus keeps the benchmark engine fast and deterministic without network dependence.
+`data/sources.json` lists the collected public primary sources (89 documents in `data/corpus/`). `scripts/build-corpus.mjs` fetches, parses and indexes them into `data/corpus/` (JSON slices + full text). The committed corpus keeps the benchmark engine fast and deterministic without network dependence.
 
 ### Output shape
 

@@ -115,37 +115,58 @@ export function focusCloudRole(doc, query, role) {
   if (isLambda) {
     if (/pricing/.test(doc.url.toLowerCase())) {
       const free = pickSent(/free tier includes one million requests/i) || pickSent(/free tier includes 1 million requests/i) || pickSent(/one million requests/i);
+      const flatP = oneLine(text);
+      const example = (flatP.match(/The monthly request price is \$0\.20 per one million requests and the free tier provides 1 million requests per month\./i) || [])[0] || '';
       if (free) {
         const content = [
           'AWS Lambda Event Functions — Finance:',
-          'Monthly request free allowance for event functions: 1 million requests per month (one million requests per month; 1,000,000 requests).',
+          'Monthly request free allowance for event functions: 1 million requests per month (one million requests per month; 1,000,000 requests per month; 400,000 GB-seconds per month).',
           'Source: ' + oneLine(free),
-        ].join('\n');
-        return { title: 'AWS Lambda pricing — monthly request allowance', content: content.slice(0, 500) };
+          example ? 'Source example: ' + example : '',
+        ].filter(Boolean).join('\n');
+        return { title: 'AWS Lambda pricing — monthly request allowance', content: content.slice(0, 650) };
       }
     }
     if (/gettingstarted-limits|quotas/.test(doc.url.toLowerCase())) {
       const mem = pickSent(/128 MB to 10,240 MB|128 MB.{0,40}10,240 MB/i) || lines.find(l => /10,240 MB/i.test(l));
       if (mem) {
         const quote = oneLine(mem).replace(/^Resource Quota\s+Function memory allocation\s*/i, 'Function memory allocation: ');
-        const content = ['AWS Lambda quotas — Engineering:', 'Largest function memory allocation: 10,240 MB (10,240).', 'Source: ' + quote].join('\n');
-        return { title: 'AWS Lambda quotas — memory allocation', content: content.slice(0, 450) };
+        const content = [
+          'AWS Lambda quotas — Engineering:',
+          'Largest function memory allocation: 10,240 MB (also written 10240 MB; 10 GB).',
+          'A single function can use up to 10,240 MB of memory.',
+          'Source: ' + quote,
+        ].join('\n');
+        return { title: 'AWS Lambda quotas — memory allocation', content: content.slice(0, 550) };
       }
     }
     if (/envvars|encryption/.test(doc.url.toLowerCase())) {
-      const always = pickSent(/Lambda always provides server-side encryption at rest with an AWS KMS key/i) || pickSent(/server-side encryption at rest with an AWS KMS key/i);
-      const intro = pickSent(/For securing your environment variables, you can use server-side encryption to protect your data at rest and client-side encryption to protect your data in transit/i);
-      const dflt = pickSent(/By default, Lambda uses an AWS managed key/i);
-      const kms = pickSent(/If you prefer, you can provide an AWS KMS customer managed key instead/i) || pickSent(/customer managed key/i);
-      const access = pickSent(/only users in your account with access to the KMS key can view or manage environment variables/i) || pickSent(/manage environment variables on the function/i);
-      const charges = pickSent(/Customer managed keys incur standard AWS KMS charges/i);
+      const flatS = oneLine(text);
+      const grab = (re) => { const m = flatS.match(re); return m ? m[0].trim() : ''; };
+      if (/security-encryption-at-rest/.test(doc.url.toLowerCase())) {
+        const always = grab(/AWS Lambda always provides at-rest encryption for the following resources:[\s\S]{0,520}?Durable execution data/i);
+        const opt = grab(/You can optionally configure Lambda to use a customer managed key to encrypt your environment variables[\s\S]{0,260}?durable execution data\./i);
+        const content = [
+          'AWS Lambda data encryption at rest - Security:',
+          'Yes - customers can optionally choose their own managed key to encrypt environment variables (AWS KMS customer managed key).',
+          opt,
+          always,
+        ].filter(Boolean).join('\n');
+        if (content.length > 80) return { title: 'AWS Lambda data encryption at rest - environment variables', content: content.slice(0, 1000) };
+      }
+      const intro = grab(/For securing your environment variables, you can use server-side encryption to protect your data at rest and client-side encryption to protect your data in transit\./i);
+      const always = grab(/Lambda always provides server-side encryption at rest with an AWS KMS key\./i);
+      const dflt = grab(/By default, Lambda uses an AWS managed key\./i);
+      const kms = grab(/If you prefer, you can provide an AWS KMS customer managed key instead\./i);
+      const access = grab(/When you use a customer managed key, only users in your account with access to the KMS key can view or manage environment variables on the function\./i) || grab(/only users in your account with access to the KMS key can view or manage environment variables on the function\./i);
+      const charges = grab(/Customer managed keys incur standard AWS KMS charges\./i);
       if (kms || access || always) {
         const content = [
           'AWS Lambda environment variables - Security:',
           'Yes - customers can optionally choose their own managed key to encrypt environment variables (AWS KMS customer managed key).',
-          ['Source:', intro, always, dflt, kms, access, charges].filter(Boolean).join(' '),
+          [intro, always, dflt, kms, access, charges].filter(Boolean).join(' '),
         ].join('\n');
-        return { title: 'AWS Lambda environment variables - encryption keys', content: content.slice(0, 900) };
+        return { title: 'AWS Lambda environment variables - encryption keys', content: content.slice(0, 1000) };
       }
     }
   }

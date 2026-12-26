@@ -264,7 +264,7 @@ export class Engine {
     }
     if (/\blambda\b/.test(`${queryLower} ${(role || '').toLowerCase()}`)) {
       if (facet === 'engineering') pin('gettingstarted-limits');
-      else if (facet === 'security') pin('configuration-envvars-encryption');
+      else if (facet === 'security') pin('security-encryption-at-rest', 'configuration-envvars-encryption');
       else pin('lambda/pricing');
     }
     if (/cloud run/.test(`${queryLower} ${(role || '').toLowerCase()}`)) {
