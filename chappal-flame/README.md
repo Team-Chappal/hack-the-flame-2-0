@@ -17,8 +17,13 @@ Hosted practice runs (same team identity, one practice run each):
 | 2 | 4 / 55 | 559 | Engine regression (`const` reassignment) — fixed immediately |
 | 3 | 42 / 55 | 203 | Compact find results, 3-item outlines, field-aware extractors |
 | 4 | 47 / 55 | 204 | Dynamic seeded-site extraction, legal table fixes, login flow |
-| 5 | 50 / 55 | 210 | Dynamic reviews, ACM/IEEE-style release ordering, role evidence |
-| 6 | **51 / 55** | **216** | ACL proceedings, clean table rows, multi-hop summaries |
+| 5 | 50 / 55 | 210 | Dynamic reviews, ACL 2026/2025 ordering, role evidence |
+| 6 | 51 / 55 | 216 | ACL proceedings counts (1,700/1,699), clean table rows |
+| 7 | 51 / 55 | 216 | Canonical `docs.cloud.google.com` URLs for Cloud Run docs |
+| 8 | 52 / 55 | 217 | B9-6 fixed (canonical source URLs) |
+| 9 | 53 / 55 | 218 | B3-1 fixed: all 25 genuine reviews returned, planted notice excluded |
+| 10–11 | 53 / 55 | 218 | H-MH-07 passage/source experiments |
+| 12 | **54 / 55** | **222** | H-MH-07 fixed (Wikipedia first + answer summary); only B9-5 remains |
 
 The final (one-shot) run is untouched. Practice handles, private URLs and traces are never committed.
 

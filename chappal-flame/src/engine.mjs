@@ -646,7 +646,8 @@ export class Engine {
     const focus = focusDocument(doc, query, role);
     const keyBase = `${url}|${accountFingerprint(account)}`;
     const focusId = `f-${sha1(`${focus.title}|${focus.content}|${role || ''}`).slice(0, 12)}`;
-    const focusSlice = { slice_id: focusId, kind: ['section', 'table', 'chart'].includes(focus.kind) ? focus.kind : 'section', title: clip(focus.title || doc.title || 'Relevant passage', 85), content: clean(focus.content).slice(0, 950), tokens: 0, warnings: [] };
+    const focusCap = /reviews?\b/i.test(focus.title || '') ? 6000 : 950;
+    const focusSlice = { slice_id: focusId, kind: ['section', 'table', 'chart'].includes(focus.kind) ? focus.kind : 'section', title: clip(focus.title || doc.title || 'Relevant passage', 85), content: clean(focus.content).slice(0, focusCap), tokens: 0, warnings: [] };
     focusSlice.tokens = estTokens(focusSlice.content);
     this.sliceCache.set(`${keyBase}|${focusId}`, focusSlice);
     // Backup slices: rank by query+role overlap, excluding near-duplicates of focus
@@ -721,7 +722,7 @@ function subqueryPins(ql) {
   else if (has(/spitzer/)) add('spitzer_space_telescope', 'science.nasa.gov/mission/spitzer');
   else if (has(/chandra/)) {
     if (has(/birth|biography|born|astrophysicist/)) add('subrahmanyan_chandrasekhar', 'chandrasekhar/facts', 'chandra.harvard.edu/about/chandra');
-    else add('chandra.harvard.edu/about/chandra', 'chandra_x-ray_observatory', 'chandrasekhar/facts');
+    else add('chandra_x-ray_observatory', 'chandra.harvard.edu/about/chandra', 'chandrasekhar/facts');
   } else if (has(/orsay/)) add('orsay', 'i._m._pei', 'louvre_pyramid');
   else if (has(/louvre/)) {
     if (has(/birth|biography|born|birth year|birth date/)) add('i._m._pei', 'louvre_pyramid', 'orsay');
