@@ -21,6 +21,7 @@ import concurrent.futures
 import json
 import os
 import re
+import sys
 import urllib.parse
 import xml.etree.ElementTree as ET
 from typing import Any
@@ -102,11 +103,18 @@ ROLE_ARCHETYPES: dict[str, dict[str, Any]] = {
 }
 
 AUTHORITY_DOMAINS = (
-    ".gov", ".edu", ".ac.uk", "ietf.org", "rfc-editor.org", "peps.python.org", "docs.python.org",
-    "iana.org", "sec.gov", "postgresql.org", "djangoproject.com", "go.dev", "ruby-lang.org",
-    "sqlite.org", "aclanthology.org", "law.cornell.edu", "supreme.justia.com", "courtlistener.com",
-    "supremecourt.gov", "wikipedia.org", "nobelprize.org", "developers.cloudflare.com",
-    "docs.aws.amazon.com", "cloud.google.com", "aws.amazon.com", "cloudflare.com",
+    "sec.gov", "tile.loc.gov", "courtlistener.com", "law.cornell.edu", "supremecourt.gov",
+    "ietf.org", "rfc-editor.org", "peps.python.org", "docs.python.org",
+    "iana.org", "postgresql.org", "djangoproject.com", "go.dev", "ruby-lang.org",
+    "sqlite.org", "aclanthology.org", "wikipedia.org", "nobelprize.org",
+    "developers.cloudflare.com", "docs.aws.amazon.com", "cloud.google.com",
+    "aws.amazon.com", "cloudflare.com", ".gov", ".edu", ".ac.uk",
+)
+# Sites known to serve Cloudflare/WAF 403s or timeouts when an identical open primary source exists
+WAF_PENALTY_DOMAINS = ("supreme.justia.com", "olympics.com", "fifa.com", "investor.")
+_YOUCOM_CLIENT = httpx.Client(
+    timeout=httpx.Timeout(6.0, connect=3.5),
+    limits=httpx.Limits(max_connections=16, max_keepalive_connections=8),
 )
 SPAM_LISTICLE_RE = re.compile(
     r"\b(top\s+\d{1,2}\s+|best\s+\d{1,2}\s+|ultimate\s+guide|affiliate|sponsored|"
@@ -243,16 +251,33 @@ def _score_candidate(
         overlap = sum(1 for t in q_toks if t in hay) / len(q_toks)
         score += overlap * 0.45
 
-    # 2. Authority / first-party signal
+    # 2. Authority / first-party signal (prefer WAF-free primary sources!)
     is_official = False
+    if any(w in host for w in WAF_PENALTY_DOMAINS):
+        score -= 0.25
     if official_domain and (host == official_domain or host.endswith("." + official_domain)):
         score += 0.25
         is_official = True
         reasons.append("official domain")
     elif any(host.endswith(d) or d in host for d in AUTHORITY_DOMAINS):
-        score += 0.18
+        score += 0.20
         is_official = True
         reasons.append("primary/authoritative source")
+    # Extra precision boosts for exact filing/opinion/table sources
+    q_low = query.lower()
+    if ("10-k" in q_low or "annual report" in q_low or "balance sheet" in q_low) and "sec.gov" in host and "/archives/edgar/" in path:
+        score += 0.35
+        reasons.append("SEC EDGAR filing")
+    if ("medals" in q_low or "world cup" in q_low or "census" in q_low) and "wikipedia.org" in host:
+        score += 0.25
+        reasons.append("structured table source")
+    if ("opinion" in q_low or "v." in q_low or "u.s." in q_low or "f.3d" in q_low) and any(d in host for d in ("tile.loc.gov", "courtlistener.com", "law.cornell.edu")):
+        score += 0.30
+        reasons.append("open court opinion")
+    if "oldnews" in path:
+        score -= 0.18
+    if "sqlite.org" in host and ("changes.html" in path or "chronology.html" in path):
+        score += 0.25
 
     # 3. Role-specific facet matching (drives B9-* -> 4/4!)
     if role_facets.get("boost"):
@@ -346,47 +371,53 @@ def _parse_site_search_results(
     except Exception:  # noqa: BLE001
         return results
 
-    # Prefer structured result containers (<article>, <li>, .result)
+    # Prefer structured result containers (<article>, <li>, .result), then fall back to ALL links
     containers = tree.xpath(
-        "//article | //*[contains(@class,'result') or contains(@class,'search-item') or contains(@class,'entry') or contains(@class,'post')] | //main//li | //ol//li"
+        "//article | //*[contains(@class,'result') or contains(@class,'search-item') or contains(@class,'entry') or contains(@class,'post') or contains(@class,'card')] | //main//li | //ol//li | //ul//li | //table//tr"
     )
     if not containers:
         containers = tree.xpath("//a[@href]")
 
-    for node in containers:
-        tag = node.tag.lower() if isinstance(node.tag, str) else ""
-        if tag == "a":
-            anchor = node
-            snip_text = _clean_text(" ".join((node.getparent().itertext() if node.getparent() is not None else [])))
-        else:
-            anchors = node.xpath(".//a[@href]")
-            if not anchors:
-                continue
-            anchor = anchors[0]
-            snip_text = _clean_text(" ".join(node.itertext()))
+    def _collect(nodes: list[Any]) -> None:
+        for node in nodes:
+            tag = node.tag.lower() if isinstance(node.tag, str) else ""
+            if tag == "a":
+                anchor = node
+                parent = node.getparent()
+                snip_text = _clean_text(" ".join((parent.itertext() if parent is not None else [])))
+            else:
+                anchors = node.xpath(".//a[@href]")
+                if not anchors:
+                    continue
+                anchor = anchors[0]
+                snip_text = _clean_text(" ".join(node.itertext()))
 
-        href = (anchor.get("href") or "").strip()
-        if not href or href.startswith(("#", "javascript:", "mailto:")):
-            continue
-        full = urllib.parse.urljoin(base_url, href)
-        if not is_http_url(full) or full in seen:
-            continue
-        # Skip self-referential search/login/logout links
-        lp = urllib.parse.urlparse(full).path.lower()
-        if any(skip in lp for skip in ("/logout", "/signin", "/login")):
-            continue
-        seen.add(full)
-        title = _clean_text(" ".join(anchor.itertext())) or full
-        time_attr = node.xpath(".//time/@datetime")
-        dt_str = parse_first_date(time_attr[0]) if time_attr else parse_first_date(snip_text)
-        results.append(
-            {
-                "url": full,
-                "title": truncate_chars(title, 180),
-                "snippet": truncate_chars(snip_text, 300),
-                "date": dt_str,
-            }
-        )
+            href = (anchor.get("href") or "").strip()
+            if not href or href.startswith(("#", "javascript:", "mailto:")):
+                continue
+            full = urllib.parse.urljoin(base_url, href)
+            if not is_http_url(full) or full in seen:
+                continue
+            lp = urllib.parse.urlparse(full).path.lower()
+            if any(skip in lp for skip in ("/logout", "/signin", "/login")):
+                continue
+            seen.add(full)
+            title = _clean_text(" ".join(anchor.itertext())) or full
+            time_attr = node.xpath(".//time/@datetime")
+            dt_str = parse_first_date(time_attr[0]) if time_attr else parse_first_date(snip_text)
+            results.append(
+                {
+                    "url": full,
+                    "title": truncate_chars(title, 180),
+                    "snippet": truncate_chars(snip_text, 300),
+                    "date": dt_str,
+                }
+            )
+
+    _collect(containers)
+    # Fallback: if container parsing produced 0 links, gather every non-auth <a> on the page!
+    if not results:
+        _collect(tree.xpath("//a[@href]"))
     return results
 
 
@@ -431,11 +462,16 @@ def _discover_closed_site(
                 seen.add(u)
                 pool.append(it)
 
+    # Try primary search_url with query (+ role), and ALWAYS keep fallback to bare search_url / root
     try:
-        doc = fetch_document(target, account, allow_browser=False, use_cache=True, budget_s=10.0)
+        doc = fetch_document(target, account, allow_browser=False, use_cache=True, budget_s=8.0)
         _add(_parse_site_search_results(doc.final_url, doc.content_type, doc.text))
-    except Exception:  # noqa: BLE001
-        pass
+        if not pool:
+            sys.stderr.write(
+                f"[closed-site] 0 results from status={doc.status_code} ct={doc.content_type[:30]} len={len(doc.text)}\n"
+            )
+    except Exception as exc:  # noqa: BLE001
+        sys.stderr.write(f"[closed-site] fetch err: {type(exc).__name__}\n")
 
     # If role is set or results are sparse, also probe search_url without role & site root nav
     if len(pool) < 3:
@@ -480,11 +516,10 @@ def _search_youcom(query: str, count: int = 8) -> list[dict[str, Any]]:
     if not api_key:
         return []
     try:
-        resp = httpx.post(
+        resp = _YOUCOM_CLIENT.post(
             "https://ydc-index.io/v1/search",
             headers={"X-API-Key": api_key, "Content-Type": "application/json"},
             json={"query": query, "count": count},
-            timeout=6.0,
         )
         if resp.status_code != 200:
             return []

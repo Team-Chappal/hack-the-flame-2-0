@@ -13,11 +13,32 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 import httpx
+
+
+def _load_dotenv(env_path: Path | None = None) -> None:
+    """Minimal stdlib .env loader (never overrides already-set environment variables)."""
+    path = env_path or (Path(__file__).resolve().parent / ".env")
+    if not path.is_file():
+        return
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+_load_dotenv()
 
 from sieve import __version__
 from sieve.discovery import find_sources
@@ -89,12 +110,13 @@ def handle_inspect(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         }
 
     parsed = parse_document(doc, account=account)
-    ranked = rank_slices_for_query(parsed, query, max_slices=200)
+    # Keep outline compact (top 18 slices) to prevent token bloat across multi-call tasks!
+    ranked = rank_slices_for_query(parsed, query, max_slices=18)
     outline = [
         {
             "slice_id": s["slice_id"],
             "kind": s["kind"],
-            "title": truncate_chars(s["title"], 120),
+            "title": truncate_chars(s["title"], 85),
             "tokens": estimate_tokens(s.get("content", "")),
         }
         for s in ranked
@@ -183,11 +205,15 @@ class EngineHandler(BaseHTTPRequestHandler):
             else:
                 raw = json.dumps(make_error("internal", "Response exceeded contract size limit.")).encode("utf-8")
                 status = 500
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(raw)))
-        self.end_headers()
-        self.wfile.write(raw)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            # Client cancelled/timed out while response was in flight; avoid noisy traceback.
+            pass
 
     def do_GET(self) -> None:  # noqa: N802
         if self.path == "/health":

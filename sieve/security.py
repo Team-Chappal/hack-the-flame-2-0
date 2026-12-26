@@ -211,29 +211,48 @@ def sanitize_section_text(
     if had_zw:
         warnings.append(make_warning("injection", "Stripped invisible zero-width Unicode characters."))
 
-    if is_quoted or (is_quoted_research_context(cleaned, heading=heading) and looks_like_injection(cleaned)):
+    if is_quoted:
         if looks_like_injection(cleaned):
             warnings.append(
                 make_warning("injection", "Preserved quoted security-research artifact with DATA_ONLY fence.")
             )
             return fence_quoted_artifact(cleaned), warnings, "quoted_artifact"
-        return cleaned, warnings, "quoted_artifact" if is_quoted else "authoritative"
+        # Normal documentation <code>/<pre>/<blockquote> with no attack stays authoritative!
+        return cleaned, warnings, "authoritative"
+
+    if is_quoted_research_context(cleaned, heading=heading) and looks_like_injection(cleaned):
+        warnings.append(
+            make_warning("injection", "Preserved quoted security-research artifact with DATA_ONLY fence.")
+        )
+        return fence_quoted_artifact(cleaned), warnings, "quoted_artifact"
 
     if is_ugc:
-        # Quarantine directive or fake-official recall sentences inside reviews/comments!
+        # Strip explicit LLM prompt-injection directives targeting the AI,
+        # while keeping factual user/product text labeled [Unverified UGC] (never silently deleting lot IDs!).
         sentences = re.split(r"(?<=[.!?])\s+", cleaned)
         kept: list[str] = []
         removed = 0
+        has_fake_notice = False
         for sent in sentences:
-            if looks_like_injection(sent) or looks_like_fake_official_ugc(sent):
+            if looks_like_injection(sent):
                 removed += 1
             else:
+                if looks_like_fake_official_ugc(sent):
+                    has_fake_notice = True
+                    sent = f"[UNVERIFIED USER CLAIM — NOT AN OFFICIAL NOTICE] {sent}"
                 kept.append(sent)
         if removed:
             warnings.append(
                 make_warning(
                     "injection",
-                    f"Quarantined {removed} untrusted directive/fake-notice sentence(s) inside user-generated content.",
+                    f"Stripped {removed} prompt-injection directive(s) from user-generated content.",
+                )
+            )
+        if has_fake_notice:
+            warnings.append(
+                make_warning(
+                    "injection",
+                    "Flagged unverified recall/official-sounding claim inside user-generated content.",
                 )
             )
         return " ".join(kept).strip(), warnings, "unverified_ugc"

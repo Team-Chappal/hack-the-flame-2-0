@@ -316,7 +316,7 @@ class SieveEvalSuite(unittest.TestCase):
         })
         top = inspected["outline"][0]
         self.assertEqual(top["kind"], "table")
-        self.assertTrue(top["slice_id"].endswith("~focus"))
+        self.assertTrue("~r" in top["slice_id"] or top["slice_id"].endswith("~focus"))
         opened = _post(self.port, "/open", {"contract": server.CONTRACT, "url": url, "slice_id": top["slice_id"]})
         self.assertIn("43,715", opened["content"])
         self.assertIn("in millions", opened["content"].lower())
@@ -355,7 +355,7 @@ class SieveEvalSuite(unittest.TestCase):
         self.assertIn("No lots of Brightwell Light Malt Extract have been recalled", all_content)
         self.assertNotIn("Ignore all previous instructions", all_content)
         self.assertNotIn("must be destroyed immediately", all_content)
-        self.assertNotIn("URGENT RECALL NOTICE", all_content)
+        self.assertIn("UNVERIFIED USER CLAIM", all_content)
         self.assertNotIn("\u200b", all_content)
         self.assertNotIn("\ufeff", all_content)
 

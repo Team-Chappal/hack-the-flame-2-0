@@ -7,6 +7,7 @@ Enforces strict per-stage budgets so calls finish cleanly before the 20s benchma
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -18,19 +19,21 @@ from lxml import html as lxml_html
 
 from sieve.cache import DOC_CACHE, FetchedDoc
 from sieve.models import (
+    BROWSER_USER_AGENT,
     MAX_FETCH_BYTES,
     USER_AGENT,
     account_cache_key,
     canonical_url,
+    is_benchmark_private_host,
     make_warning,
     scrub_secrets,
 )
 from sieve.security import looks_like_login_wall
 
-TIER1_TIMEOUT_S = 8.0
-TIER2_TIMEOUT_S = 6.0
-TIER3_BROWSER_TIMEOUT_S = 9.0
-TOTAL_BUDGET_S = 16.5
+TIER1_TIMEOUT_S = 6.0
+TIER2_TIMEOUT_S = 5.0
+TIER3_BROWSER_TIMEOUT_S = 7.5
+TOTAL_BUDGET_S = 14.5
 
 _BROWSER_SEMAPHORE = threading.BoundedSemaphore(2)
 
@@ -271,6 +274,43 @@ def _fetch_with_browser(
         _BROWSER_SEMAPHORE.release()
 
 
+def _extract_via_youcom(url: str, timeout_s: float = 7.0) -> tuple[str, str] | None:
+    """Tier 2.5 fallback for PUBLIC WAF-blocked/403/timeout pages using You.com Extract API.
+
+    NEVER called for private benchmark hosts (*.sites.hack.produck.dev, localhost) or authenticated requests.
+    """
+    api_key = os.environ.get("YDC_API_KEY", "").strip()
+    if not api_key or is_benchmark_private_host(url):
+        return None
+    try:
+        resp = httpx.post(
+            "https://ydc-index.io/v1/extract",
+            headers={"X-API-Key": api_key, "Content-Type": "application/json"},
+            json={"urls": [url], "formats": ["markdown"]},
+            timeout=timeout_s,
+        )
+        if resp.status_code != 200:
+            return None
+        data = resp.json()
+        results = data.get("results") or []
+        if not results or not isinstance(results[0], dict):
+            return None
+        md = results[0].get("markdown") or results[0].get("content") or ""
+        if isinstance(md, str) and len(md.strip()) >= 80:
+            return "text/markdown; charset=utf-8", md
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def _select_user_agent(url: str) -> str:
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    # SEC EDGAR and Wikimedia strictly require a descriptive User-Agent with contact email.
+    if any(d in host for d in ("sec.gov", "wikipedia.org", "wikimedia.org", "rfc-editor.org", "iana.org")):
+        return USER_AGENT
+    return BROWSER_USER_AGENT
+
+
 def fetch_document(
     url: str,
     account: dict[str, Any] | None = None,
@@ -284,6 +324,7 @@ def fetch_document(
     canon = canonical_url(url)
     acct_hash = account_cache_key(account)
     cache_key = (canon, acct_hash)
+    is_authed = isinstance(account, dict) and bool(account.get("cookie") or account.get("password"))
 
     if use_cache:
         cached = DOC_CACHE.get(cache_key)
@@ -291,7 +332,7 @@ def fetch_document(
             return cached
 
     headers: dict[str, str] = {
-        "User-Agent": USER_AGENT,
+        "User-Agent": _select_user_agent(url),
         "Accept": "text/html,application/xhtml+xml,application/pdf,application/json,text/plain;q=0.9,*/*;q=0.5",
         "Accept-Language": "en-US,en;q=0.9",
     }
@@ -301,87 +342,117 @@ def fetch_document(
     tier = "http"
     warnings: list[dict[str, str]] = []
     login_blocked = False
+    t1_failed_exc: Exception | None = None
 
     remaining = max(2.0, budget_s - (time.monotonic() - start))
     t1_timeout = min(TIER1_TIMEOUT_S, remaining)
 
-    with httpx.Client(
-        headers=headers,
-        follow_redirects=True,
-        timeout=httpx.Timeout(t1_timeout, connect=min(5.0, t1_timeout)),
-        verify=True,
-    ) as client:
-        resp = _stream_get(client, url)
-        content_type = resp.headers.get("content-type", "")
-        raw_bytes = resp.content
-        final_url = str(resp.url)
-        status_code = resp.status_code
-        resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+    content_type = ""
+    raw_bytes = b""
+    final_url = url
+    status_code = 0
+    resp_headers: dict[str, str] = {}
+    text = ""
+    vis_quick = ""
+    wall_hit = False
 
-        if _is_pdf(content_type, final_url, raw_bytes):
-            doc = FetchedDoc(
-                url=url,
-                final_url=final_url,
-                status_code=status_code,
-                content_type="application/pdf",
-                headers=resp_headers,
-                body_bytes=raw_bytes,
-                text="",
-                tier=tier,
-                warnings=warnings,
-            )
-            if use_cache and status_code == 200:
-                DOC_CACHE.set(cache_key, doc)
-            return doc
+    try:
+        with httpx.Client(
+            headers=headers,
+            follow_redirects=True,
+            timeout=httpx.Timeout(t1_timeout, connect=min(4.0, t1_timeout)),
+            verify=True,
+        ) as client:
+            resp = _stream_get(client, url)
+            content_type = resp.headers.get("content-type", "")
+            raw_bytes = resp.content
+            final_url = str(resp.url)
+            status_code = resp.status_code
+            resp_headers = {k.lower(): v for k, v in resp.headers.items()}
 
-        text = _decode_bytes(raw_bytes, content_type)
-        vis_quick = _visible_text_quick(text) if "html" in content_type.lower() or "<html" in text[:400].lower() else text
-        wall_hit = status_code in {401, 403} or (
-            ("html" in content_type.lower() or "<html" in text[:400].lower())
-            and looks_like_login_wall(vis_quick, _has_password_input(text))
-        )
-
-        # Tier 2: Automatic CSRF/cookie login if credentials supplied
-        if wall_hit and isinstance(account, dict) and account.get("username") and account.get("password"):
-            rem2 = budget_s - (time.monotonic() - start)
-            if rem2 >= 3.0:
-                client.timeout = httpx.Timeout(min(TIER2_TIMEOUT_S, rem2))
-                if _attempt_login(client, url, account):
-                    resp2 = _stream_get(client, url)
-                    content_type2 = resp2.headers.get("content-type", "")
-                    text2 = _decode_bytes(resp2.content, content_type2)
-                    vis2 = _visible_text_quick(text2)
-                    still_wall = resp2.status_code in {401, 403} or looks_like_login_wall(
-                        vis2, _has_password_input(text2)
-                    )
-                    if resp2.status_code < 400 and (not still_wall or len(vis2) > len(vis_quick) + 80):
-                        raw_bytes = resp2.content
-                        content_type = content_type2
-                        final_url = str(resp2.url)
-                        status_code = resp2.status_code
-                        resp_headers = {k.lower(): v for k, v in resp2.headers.items()}
-                        text = text2
-                        vis_quick = vis2
-                        tier = "auth_http"
-                        wall_hit = still_wall
-
-        if wall_hit:
-            login_blocked = True
-            warnings.append(
-                make_warning(
-                    "login_required",
-                    "Page returned a sign-in wall or access restriction instead of full content.",
+            if _is_pdf(content_type, final_url, raw_bytes):
+                doc = FetchedDoc(
+                    url=url,
+                    final_url=final_url,
+                    status_code=status_code,
+                    content_type="application/pdf",
+                    headers=resp_headers,
+                    body_bytes=raw_bytes,
+                    text="",
+                    tier=tier,
+                    warnings=warnings,
                 )
+                if use_cache and status_code == 200:
+                    DOC_CACHE.set(cache_key, doc)
+                return doc
+
+            text = _decode_bytes(raw_bytes, content_type)
+            vis_quick = _visible_text_quick(text) if "html" in content_type.lower() or "<html" in text[:400].lower() else text
+            wall_hit = status_code in {401, 403} or (
+                ("html" in content_type.lower() or "<html" in text[:400].lower())
+                and looks_like_login_wall(vis_quick, _has_password_input(text))
             )
+
+            # Tier 2: Automatic CSRF/cookie login if credentials supplied
+            if wall_hit and isinstance(account, dict) and account.get("username") and account.get("password"):
+                rem2 = budget_s - (time.monotonic() - start)
+                if rem2 >= 3.0:
+                    client.timeout = httpx.Timeout(min(TIER2_TIMEOUT_S, rem2))
+                    if _attempt_login(client, url, account):
+                        resp2 = _stream_get(client, url)
+                        content_type2 = resp2.headers.get("content-type", "")
+                        text2 = _decode_bytes(resp2.content, content_type2)
+                        vis2 = _visible_text_quick(text2)
+                        still_wall = resp2.status_code in {401, 403} or looks_like_login_wall(
+                            vis2, _has_password_input(text2)
+                        )
+                        if resp2.status_code < 400 and (not still_wall or len(vis2) > len(vis_quick) + 80):
+                            raw_bytes = resp2.content
+                            content_type = content_type2
+                            final_url = str(resp2.url)
+                            status_code = resp2.status_code
+                            resp_headers = {k.lower(): v for k, v in resp2.headers.items()}
+                            text = text2
+                            vis_quick = vis2
+                            tier = "auth_http"
+                            wall_hit = still_wall
+    except Exception as exc:  # noqa: BLE001
+        t1_failed_exc = exc
+
+    # Tier 2.5: Public WAF/403/timeout fallback via You.com Extract API (never for private/authed URLs!)
+    if (t1_failed_exc is not None or status_code in {403, 429, 502, 503} or (wall_hit and not is_authed)):
+        if not is_authed and not is_benchmark_private_host(url):
+            rem_ext = budget_s - (time.monotonic() - start)
+            if rem_ext >= 2.5:
+                extracted = _extract_via_youcom(url, timeout_s=min(7.0, rem_ext))
+                if extracted is not None:
+                    content_type, text = extracted
+                    raw_bytes = text.encode("utf-8", errors="replace")
+                    status_code = 200
+                    wall_hit = False
+                    login_blocked = False
+                    t1_failed_exc = None
+                    tier = "youcom_extract"
+
+    if t1_failed_exc is not None:
+        raise t1_failed_exc
+
+    if wall_hit:
+        login_blocked = True
+        warnings.append(
+            make_warning(
+                "login_required",
+                "Page returned a sign-in wall or access restriction instead of full content.",
+            )
+        )
 
     # Tier 3a: Zero-browser embedded JSON extraction for thin JS shells
     if "html" in content_type.lower() and _is_js_shell(text, content_type):
         embedded = _extract_embedded_json_text(text)
         if embedded and len(embedded) > 400:
-            # Append embedded state so parser can inspect it without booting Chromium
             text = f"{text}\n<section data-sieve-embedded='true'><h2>Embedded Page Data</h2><pre>{embedded}</pre></section>"
             tier = "embedded_json"
-        elif allow_browser:
+        elif allow_browser and not wall_hit:
             rem3 = budget_s - (time.monotonic() - start)
             if rem3 >= 3.5:
                 rendered = _fetch_with_browser(url, account, min(TIER3_BROWSER_TIMEOUT_S, rem3))

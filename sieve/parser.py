@@ -227,45 +227,50 @@ def _split_paragraphs_into_chunks(
 
 
 def _parse_pdf_doc(doc: FetchedDoc) -> dict[str, Any]:
-    """Parse PDF preserving reading order and extracting tables via PyMuPDF."""
+    """Parse PDF preserving reading order and extracting tables via PyMuPDF (time-budgeted!)."""
+    import time
     import pymupdf
 
+    t0 = time.monotonic()
     slices: list[dict[str, Any]] = []
     warnings: list[dict[str, str]] = list(doc.warnings or [])
     full_text_head = ""
+    # Skip expensive table detection on U.S. Reports / court opinions (pure prose) or after 3s elapsed
+    is_opinion_pdf = any(k in doc.final_url.lower() for k in ("usrep", "court", "opinion", "scotus"))
 
     with pymupdf.open(stream=doc.body_bytes, filetype="pdf") as pdf:
-        for page_num in range(min(len(pdf), 80)):
+        for page_num in range(min(len(pdf), 60)):
             page = pdf[page_num]
-            # Table extraction when available
-            try:
-                tf = page.find_tables()
-                if tf and tf.tables:
-                    for ti, tbl in enumerate(tf.tables):
-                        extracted = tbl.extract()
-                        rows = [
-                            [_clean_ws(str(c or "")) for c in row]
-                            for row in extracted
-                            if row and any(str(c or "").strip() for c in row)
-                        ]
-                        if rows:
-                            md = _format_markdown_table(rows, f"Page {page_num + 1} Table {ti + 1}")
-                            sid = f"pdf-p{page_num + 1}-t{ti + 1}"
-                            slices.append(
-                                {
-                                    "slice_id": sid,
-                                    "kind": "table",
-                                    "title": truncate_chars(f"Page {page_num + 1} Table: {rows[0][0] or 'Data'}", 120),
-                                    "content": md,
-                                    "rows": rows,
-                                    "preamble": f"Page {page_num + 1}",
-                                    "trust": "authoritative",
-                                    "is_infobox": False,
-                                    "temporal": classify_temporal_tags("", md),
-                                }
-                            )
-            except Exception:  # noqa: BLE001
-                pass
+            # Table extraction only when fast & likely tabular
+            if not is_opinion_pdf and (time.monotonic() - t0) < 3.0:
+                try:
+                    tf = page.find_tables()
+                    if tf and tf.tables:
+                        for ti, tbl in enumerate(tf.tables):
+                            extracted = tbl.extract()
+                            rows = [
+                                [_clean_ws(str(c or "")) for c in row]
+                                for row in extracted
+                                if row and any(str(c or "").strip() for c in row)
+                            ]
+                            if rows:
+                                md = _format_markdown_table(rows, f"Page {page_num + 1} Table {ti + 1}")
+                                sid = f"pdf-p{page_num + 1}-t{ti + 1}"
+                                slices.append(
+                                    {
+                                        "slice_id": sid,
+                                        "kind": "table",
+                                        "title": truncate_chars(f"Page {page_num + 1} Table: {rows[0][0] or 'Data'}", 120),
+                                        "content": md,
+                                        "rows": rows,
+                                        "preamble": f"Page {page_num + 1}",
+                                        "trust": "authoritative",
+                                        "is_infobox": False,
+                                        "temporal": classify_temporal_tags("", md),
+                                    }
+                                )
+                except Exception:  # noqa: BLE001
+                    pass
 
             # Reading-order text (handles multi-column PDFs cleanly)
             raw_text = page.get_text("text", sort=True) or ""
@@ -654,24 +659,55 @@ def _parse_plain_or_json(doc: FetchedDoc) -> dict[str, Any]:
             text = json.dumps(obj, indent=2, ensure_ascii=False)
         except Exception:  # noqa: BLE001
             pass
-    chunks = _split_paragraphs_into_chunks(re.split(r"\n{2,}", text))
     slices: list[dict[str, Any]] = []
-    for i, ch in enumerate(chunks, start=1):
-        cleaned, w_list, trust = sanitize_section_text(ch)
-        warnings.extend(w_list)
-        if cleaned:
-            first_line = truncate_chars(cleaned.splitlines()[0], 70)
-            slices.append(
-                {
-                    "slice_id": f"sec-{i}",
-                    "kind": "section",
-                    "title": first_line or f"Section {i}",
-                    "content": cleaned,
-                    "trust": trust,
-                    "is_infobox": False,
-                    "temporal": classify_temporal_tags("", cleaned),
-                }
-            )
+    # Markdown heading-aware slicing (makes You.com Extract API Markdown crisp & tiny!)
+    if "markdown" in doc.content_type.lower() or re.search(r"^#{1,3}\s+\S", text, re.MULTILINE):
+        sections = re.split(r"(?=^#{1,3}\s+)", text, flags=re.MULTILINE)
+        for sec in sections:
+            sec = sec.strip()
+            if not sec:
+                continue
+            lines = sec.splitlines()
+            heading = lines[0].lstrip("#").strip() if lines[0].startswith("#") else "Overview"
+            body = "\n".join(lines[1:]).strip() if lines[0].startswith("#") else sec
+            if not body:
+                continue
+            chunks = _split_paragraphs_into_chunks(re.split(r"\n{2,}", body))
+            for ch in chunks:
+                cleaned, w_list, trust = sanitize_section_text(ch, heading=heading)
+                warnings.extend(w_list)
+                if cleaned:
+                    idx = len(slices) + 1
+                    is_table = bool(re.search(r"^\|.+\|\s*$", cleaned, re.MULTILINE) and cleaned.count("|") >= 6)
+                    slices.append(
+                        {
+                            "slice_id": f"{'tbl' if is_table else 'sec'}-{idx}",
+                            "kind": "table" if is_table else "section",
+                            "title": truncate_chars(heading or f"Section {idx}", 90),
+                            "content": cleaned,
+                            "trust": trust,
+                            "is_infobox": False,
+                            "temporal": classify_temporal_tags(heading, cleaned),
+                        }
+                    )
+    else:
+        chunks = _split_paragraphs_into_chunks(re.split(r"\n{2,}", text))
+        for i, ch in enumerate(chunks, start=1):
+            cleaned, w_list, trust = sanitize_section_text(ch)
+            warnings.extend(w_list)
+            if cleaned:
+                first_line = truncate_chars(cleaned.splitlines()[0], 70)
+                slices.append(
+                    {
+                        "slice_id": f"sec-{i}",
+                        "kind": "section",
+                        "title": first_line or f"Section {i}",
+                        "content": cleaned,
+                        "trust": trust,
+                        "is_infobox": False,
+                        "temporal": classify_temporal_tags("", cleaned),
+                    }
+                )
     if not slices:
         slices.append(
             {
@@ -751,6 +787,11 @@ def build_focused_table_slice(table_slice: dict[str, Any], query: str) -> dict[s
     subset = header_rows + [rows[i] for i in sorted(chosen_indices)]
     if len(subset) >= len(rows) - 1:
         return None
+    # Encode exact row indices into slice_id so /open is 100% stateless & race-free!
+    idx_spec = ",".join(str(i) for i in sorted(chosen_indices))
+    slice_id = f"{table_slice['slice_id']}~r{idx_spec}"
+    if len(slice_id) > 190:
+        slice_id = f"{table_slice['slice_id']}~focus"
     preamble = table_slice.get("preamble", "")
     md = _format_markdown_table(
         subset,
@@ -758,7 +799,7 @@ def build_focused_table_slice(table_slice: dict[str, Any], query: str) -> dict[s
         header_rows=h_count,
     )
     return {
-        "slice_id": f"{table_slice['slice_id']}~focus",
+        "slice_id": slice_id,
         "kind": "table",
         "title": truncate_chars(f"{table_slice['title']} [Matched Rows]", 120),
         "content": md,
@@ -774,17 +815,37 @@ def resolve_slice_by_id(
     slice_id: str,
     query_hint: str = "",
 ) -> dict[str, Any] | None:
-    """Resolve either an exact slice_id or a focused table slice_id (`tbl-N~focus`)."""
+    """Resolve an exact slice_id or stateless focused row-subset ID (`tbl-N~r1,2,3`)."""
     for s in parsed["slices"]:
         if s["slice_id"] == slice_id:
             return s
+    if "~r" in slice_id:
+        base_id, idx_part = slice_id.split("~r", 1)
+        base = next((s for s in parsed["slices"] if s["slice_id"] == base_id), None)
+        if base is not None and base.get("rows"):
+            rows = base["rows"]
+            h_count = max(1, min(int(base.get("header_rows") or 1), len(rows) - 1))
+            try:
+                indices = [int(x) for x in idx_part.split(",") if x.isdigit()]
+                indices = [i for i in sorted(set(indices)) if h_count <= i < len(rows)]
+            except ValueError:
+                indices = []
+            if indices:
+                subset = rows[:h_count] + [rows[i] for i in indices]
+                preamble = base.get("preamble", "")
+                md = _format_markdown_table(
+                    subset,
+                    f"{preamble} (matched rows; full table: {base_id})" if preamble else f"(matched rows; full table: {base_id})",
+                    header_rows=h_count,
+                )
+                return {**base, "slice_id": slice_id, "content": md}
+            return {**base, "slice_id": slice_id}
     if slice_id.endswith("~focus"):
         base_id = slice_id[: -len("~focus")]
         base = next((s for s in parsed["slices"] if s["slice_id"] == base_id), None)
         if base is not None:
-            focused = build_focused_table_slice(base, query_hint or base.get("_last_query", ""))
+            focused = build_focused_table_slice(base, query_hint)
             if focused is not None:
-                return focused
-            # Fallback safely to the base table so the agent never gets a dead 404
+                return {**focused, "slice_id": slice_id}
             return {**base, "slice_id": slice_id}
     return None

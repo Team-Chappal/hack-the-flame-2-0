@@ -16,7 +16,11 @@ MAX_RESPONSE_BYTES = {
 MAX_FETCH_BYTES = 20 * 1024 * 1024  # 20 MB cap for SEC 10-Ks, RFCs, large PDFs
 MAX_OPEN_CONTENT_BYTES = 200_000    # Safe margin under 256 KiB /open cap
 USER_AGENT = (
-    "Mozilla/5.0 (compatible; SieveSearch/0.2; +https://github.com/Team-Chappal/hack-the-flame-2-0)"
+    "SieveSearch/0.2 (HackTheFlame2; contact: rishabh.j.tripathi2903@gmail.com)"
+)
+BROWSER_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
 ALLOWED_WARNING_CODES = {

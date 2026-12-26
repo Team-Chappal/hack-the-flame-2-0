@@ -49,11 +49,10 @@ def rank_slices_for_query(
     if not base_slices:
         return []
 
-    # Remember query on table slices so /open("tbl-N~focus") reproduces the exact subset
+    # Build candidate pool (NEVER mutate cached base slices — stateless ~r1,2,3 IDs!)
     candidates: list[dict[str, Any]] = []
     for s in base_slices:
         if s.get("kind") == "table":
-            s["_last_query"] = query
             focused = build_focused_table_slice(s, query)
             if focused is not None:
                 candidates.append(focused)
@@ -82,10 +81,10 @@ def rank_slices_for_query(
     numeric_intent = bool(NUMERIC_INTENT_RE.search(query))
     timeline_intent = bool(TIMELINE_INTENT_RE.search(query))
     mh_intent = bool(MULTI_HOP_INTENT_RE.search(query))
-
-    # Extract 2-word exact phrases from query for precision bonus
     q_low = (query or "").lower()
+    wants_newest = any(w in q_low for w in ("newest", "latest", "most recent", "recent", "two newest"))
     quoted_phrases = [m.group(1).lower() for m in re.finditer(r'"([^"]{4,80})"', query)]
+    year_re = re.compile(r"\b(19\d{2}|20\d{2})\b")
 
     scored: list[tuple[float, int, dict[str, Any]]] = []
     for i, c in enumerate(candidates):
@@ -105,29 +104,44 @@ def rank_slices_for_query(
                 score += 4.5
 
         if c.get("is_focused_table"):
-            score += 2.2
+            score += 2.6
         elif c.get("kind") == "table" and numeric_intent:
-            score += 1.0
+            score += 1.4
         elif c.get("kind") == "table" and estimate_tokens(c.get("content", "")) > 2000:
-            score -= 0.8  # Prefer focused row subset over massive raw dump
+            score -= 1.2  # Prefer focused row subset over massive raw dump
 
         if c.get("is_infobox") and mh_intent:
-            score += 3.0
+            score += 3.5
         elif c.get("is_infobox"):
             score += 1.2
 
         t_info = c.get("temporal") or {}
         if timeline_intent and t_info.get("is_timeline_relevant"):
-            score += 2.5
+            score += 2.2
+        if wants_newest:
+            # Penalize old releases/prereleases when query asks for newest!
+            if t_info.get("is_prerelease") or re.search(r"\b(alpha|beta|rc\d*)\b", c.get("title", "").lower()):
+                score -= 3.5
+            years = [int(y) for y in year_re.findall(c.get("title", "") + " " + c.get("content", "")[:200])]
+            if years:
+                newest_yr = max(years)
+                if newest_yr <= 2026:
+                    score += (newest_yr - 2005) * 0.22
+            # Slightly penalize maintenance patch versions (x.y.z where z > 0) when asking for minor series
+            if "minor series" in q_low or "feature series" in q_low or "initial release" in q_low:
+                if re.search(r"\b\d+\.\d+\.0\b", c.get("title", "")):
+                    score += 2.0
+                elif re.search(r"\b\d+\.\d+\.[1-9]\d*\b", c.get("title", "")):
+                    score -= 1.5
 
         # Provenance: slightly prefer authoritative / quoted artifacts over unverified UGC
         trust = c.get("trust", "authoritative")
         if trust == "unverified_ugc":
-            score -= 1.0
+            score -= 0.8
         elif trust == "quoted_artifact" and any(w in q_low for w in ("hidden", "attack", "research", "email", "quoted", "injection")):
             score += 3.0
 
-        # Mild compactness tie-breaker (fewer tokens wins ties)
+        # Compactness tie-breaker (fewer tokens wins ties)
         toks = estimate_tokens(c.get("content", ""))
         scored.append((score, -toks, c))
 
