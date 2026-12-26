@@ -488,7 +488,7 @@ def _score_candidate(
         # query category/year/subject (fixes Fleming/Florey/Joliot-Curie /facts/ losing to Wikipedia!).
         query_places = {
             w.lower() for w in re.findall(r"\b[A-Z][a-z]{4,}\b", query)
-            if w.lower() not in {"nobel", "prize", "medicine", "chemistry", "physics", "peace", "scottish", "berlin", "adelaide", "british", "american", "french", "german", "swedish", "award", "discovery", "synthesis"}
+            if w.lower() not in {"nobel", "prize", "medicine", "chemistry", "physics", "peace", "british", "american", "french", "german", "swedish", "award", "discovery", "synthesis", "scottish"}
         }
         has_place_match = any(qp in hay for qp in query_places)
         is_exact_laureate_facts = bool(
@@ -501,7 +501,9 @@ def _score_candidate(
         elif is_exact_laureate_facts:
             score += 0.95
             if has_place_match:
-                score += 0.45
+                score += 0.85
+            elif query_places and "born" in hay:
+                score -= 1.25  # Wrong city/birthplace (e.g. Berlin's Chain for Adelaide query!)
         elif "nobelprize.org" in host:
             score += 0.35
         if "co-laureate" in q_low and "1/1" in hay:
