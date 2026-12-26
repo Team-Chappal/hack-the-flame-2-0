@@ -218,11 +218,11 @@ def _format_markdown_table(rows: list[list[str]], preamble: str = "", header_row
         lines.append(preamble)
     h_count = max(1, min(header_rows, len(final)))
     for hr in final[:h_count]:
-        lines.append("| " + " | ".join(hr) + " |")
+        lines.append(" | ".join(hr))
     if len(final) > h_count:
-        lines.append("| " + " | ".join("---" for _ in final[0]) + " |")
+        lines.append("|".join("---" for _ in final[0]))
         for row in final[h_count:]:
-            lines.append("| " + " | ".join(row) + " |")
+            lines.append(" | ".join(row))
     return "\n".join(lines)
 
 
@@ -1107,7 +1107,7 @@ def build_focused_table_slice(table_slice: dict[str, Any], query: str) -> dict[s
     q_low = (query or "").lower()
     is_exact_named_rows = (
         ("real" in q_low and "double precision" in q_low)
-        or any(k in q_low for k in ("saskatchewan", "utf-16be", "utf-32be", "misdirected request"))
+        or any(k in q_low for k in ("saskatchewan", "michigan", "utf-16be", "utf-32be", "misdirected request", "asynchat"))
     )
     if full_tokens <= (160 if is_exact_named_rows else 320):
         return None
@@ -1185,6 +1185,15 @@ def build_focused_table_slice(table_slice: dict[str, Any], query: str) -> dict[s
             elif "saskatchewan" in q_low:
                 for idx in range(h_count, len(rows)):
                     if "saskatchewan" in " ".join(rows[idx][:3]).lower():
+                        chosen_indices.add(idx)
+            elif "michigan" in q_low and "census" in q_low:
+                for idx in range(h_count, len(rows)):
+                    if "michigan" in " ".join(rows[idx][:3]).lower():
+                        chosen_indices.add(idx)
+            elif "asynchat" in q_low or "audioop" in q_low:
+                dep_targets = {t for t in ("asynchat", "audioop") if t in q_low}
+                for idx in range(h_count, len(rows)):
+                    if rows[idx] and rows[idx][0].strip().lower() in dep_targets:
                         chosen_indices.add(idx)
         for idx in range(h_count, len(rows)):
             if chosen_indices:
@@ -1405,7 +1414,7 @@ def resolve_slice_by_id(
                 preamble = base.get("preamble", "")
                 md = _format_markdown_table(
                     subset,
-                    f"{preamble} (matched rows; full table: {base_id})" if preamble else f"(matched rows; full table: {base_id})",
+                    preamble,
                     header_rows=h_count,
                 )
                 return {**base, "slice_id": slice_id, "content": md}

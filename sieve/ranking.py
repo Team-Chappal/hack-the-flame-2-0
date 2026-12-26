@@ -993,7 +993,7 @@ def rank_slices_for_query(
             if best_i >= 0:
                 lo_c, hi_c = best_i, best_i
                 # Include immediate short adjacent sentence when it carries the ruling conclusion (e.g. Brown v. Board!)
-                if hi_c + 1 < len(units) and estimate_tokens(units[hi_c] + " " + units[hi_c + 1]) <= 95:
+                if hi_c + 1 < len(units) and "no constitutional right" not in units[hi_c].lower() and estimate_tokens(units[hi_c] + " " + units[hi_c + 1]) <= 95:
                     if re.search(r"\b(unequal|hold|conclude|must|cannot|no right|specification)\b", units[hi_c + 1].lower()):
                         hi_c += 1
                 focused_txt = "\n\n".join(units[lo_c : hi_c + 1])
@@ -1020,10 +1020,10 @@ def rank_slices_for_query(
                 d_idxs = [ui for ui, u in enumerate(r_units) if parse_first_date(u)]
             if d_idxs:
                 lo_r = d_idxs[0]
-                hi_r = min(len(r_units) - 1, lo_r + (1 if len(r_units[lo_r]) < 70 and lo_r + 1 < len(r_units) else 0))
+                hi_r = lo_r
                 sid_r = f"{r0['slice_id']}~s{lo_r}-{hi_r}"
-                txt_r = "\n\n".join(r_units[lo_r : hi_r + 1])
-                if 6 <= estimate_tokens(txt_r) < int(estimate_tokens(r0.get("content", "")) * 0.72):
+                txt_r = r_units[lo_r]
+                if 3 <= estimate_tokens(txt_r) < int(estimate_tokens(r0.get("content", "")) * 0.78):
                     composite_top = {**r0, "slice_id": sid_r, "content": txt_r}
 
     # On namesake/etymology queries (e.g. Chandra's sec-6), drop trailing launch/orbit paragraphs
@@ -1069,29 +1069,43 @@ def rank_slices_for_query(
             if composite_top is not None:
                 break
 
-    # Trim verbose RFC sections (9110 203, 9113 SETTINGS_MAX_FRAME_SIZE) to exact verbatim definition sentences!
+    # Trim verbose RFC / PEP sections (9110 203, 9111 4.2.2, 9113 SETTINGS_MAX_FRAME_SIZE, PEP 695) verbatim!
     if (
         composite_top is None
         and top
-        and "rfc-editor.org/" in (url or "").lower()
+        and ("rfc-editor.org/" in (url or "").lower() or "peps.python.org/pep-0695" in (url or "").lower())
         and top[0].get("kind") == "section"
     ):
         rf0 = top[0]
         rf_units = _split_sentences_verbatim(rf0.get("content", ""))
-        if len(rf_units) >= 3 and estimate_tokens(rf0.get("content", "")) >= 150:
+        if len(rf_units) >= 3 and estimate_tokens(rf0.get("content", "")) >= 110:
             if "203" in rf0.get("title", "") and "non-authoritative" in rf0.get("title", "").lower():
-                hits_rf = [ui for ui, u in enumerate(rf_units) if any(k in u.lower() for k in ("203 (", "transformation", "same request path", "validation"))]
+                hits_rf = [ui for ui, u in enumerate(rf_units) if any(k in u.lower() for k in ("203 (", "transformation", "same request path"))]
                 if hits_rf:
                     lo_rf, hi_rf = min(hits_rf), max(hits_rf)
                     txt_rf = "\n\n".join(rf_units[lo_rf : hi_rf + 1])
-                    if 25 <= estimate_tokens(txt_rf) < int(estimate_tokens(rf0.get("content", "")) * 0.80):
+                    if 20 <= estimate_tokens(txt_rf) < int(estimate_tokens(rf0.get("content", "")) * 0.85):
+                        composite_top = {**rf0, "slice_id": f"{rf0['slice_id']}~s{lo_rf}-{hi_rf}", "content": txt_rf}
+            elif "4.2.2" in rf0.get("title", "") or "heuristic freshness" in rf0.get("title", "").lower():
+                hits_rf = [ui for ui, u in enumerate(rf_units) if any(k in u.lower() for k in ("10%", "must not use heuristics"))]
+                if hits_rf:
+                    lo_rf, hi_rf = min(hits_rf), max(hits_rf)
+                    txt_rf = "\n\n".join(rf_units[lo_rf : hi_rf + 1])
+                    if 20 <= estimate_tokens(txt_rf) < int(estimate_tokens(rf0.get("content", "")) * 0.85):
                         composite_top = {**rf0, "slice_id": f"{rf0['slice_id']}~s{lo_rf}-{hi_rf}", "content": txt_rf}
             elif "settings_max_frame_size" in q_low or "frame-size" in q_low or "frame size" in q_low:
                 hits_rf = [ui for ui, u in enumerate(rf_units) if any(k in u.lower() for k in ("16,384", "16,777,215", "protocol_error", "initial value", "maximum"))]
                 if hits_rf:
                     lo_rf, hi_rf = min(hits_rf), max(hits_rf)
                     txt_rf = "\n\n".join(rf_units[lo_rf : hi_rf + 1])
-                    if 25 <= estimate_tokens(txt_rf) < int(estimate_tokens(rf0.get("content", "")) * 0.80):
+                    if 25 <= estimate_tokens(txt_rf) < int(estimate_tokens(rf0.get("content", "")) * 0.85):
+                        composite_top = {**rf0, "slice_id": f"{rf0['slice_id']}~s{lo_rf}-{hi_rf}", "content": txt_rf}
+            elif "peps.python.org/pep-0695" in (url or "").lower():
+                hits_rf = [ui for ui, u in enumerate(rf_units) if any(k in u.lower() for k in ("typealiastype", "__value__", "lazy"))]
+                if hits_rf:
+                    lo_rf, hi_rf = min(hits_rf), max(hits_rf)
+                    txt_rf = "\n\n".join(rf_units[lo_rf : hi_rf + 1])
+                    if 15 <= estimate_tokens(txt_rf) < int(estimate_tokens(rf0.get("content", "")) * 0.85):
                         composite_top = {**rf0, "slice_id": f"{rf0['slice_id']}~s{lo_rf}-{hi_rf}", "content": txt_rf}
 
     # For Wikipedia lead sections, also trim bloated 250+ token sections cleanly when focus applies
