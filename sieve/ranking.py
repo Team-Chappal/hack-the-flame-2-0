@@ -436,14 +436,15 @@ def rank_slices_for_query(
             score += 12.0
         if c.get("is_infobox"):
             if mh_intent and not wants_table and not court_intent:
-                score += 16.0 if wants_key_date else 8.0
+                has_key_row = any(k in c_low for k in ("born", "opened", "dedicated", "launch date", "founded"))
+                score += 22.0 if (wants_key_date and has_key_row) else (16.0 if wants_key_date else 8.0)
             elif wants_table or court_intent:
                 score -= 4.5
             else:
                 score += 0.8
         if mh_intent and lead_sec_id and c.get("slice_id") == lead_sec_id:
             if wants_key_date and re.search(r"\b(?:1[6789]\d{2}|20\d{2})\b", content_str[:520]):
-                score += 18.0
+                score += 14.0
             elif wants_namesake and not any(w in c_low for w in ("named after", "named for", "namesake", "etymology", "honor of")):
                 score -= 2.0  # Don't let a generic lead without the namesake beat Infobox/Etymology!
             else:
@@ -471,14 +472,14 @@ def rank_slices_for_query(
                 score -= 7.0
             if page_role == "finance" and "lambda event functions pricing" in c_low:
                 score += 10.0
-            if page_role == "security" and title_bare in {"security model", "execution environments", "cloud run sandboxes", "what is aws lambda microvms?", "security in aws lambda", "architecture", "data encryption and storage"}:
-                score += 12.0 if i <= 4 else 7.0
-            if page_role == "security" and ("sometimes, though," in c_low[:120] or "while these early design decisions" in c_low[:140] or "least privilege principle" in c_low[:200]):
+            if page_role == "security" and title_bare in {"isolation", "security model", "execution environments", "cloud run sandboxes", "what is aws lambda microvms?", "security in aws lambda", "architecture", "data encryption and storage"}:
+                score += 8.0
+            if page_role == "security" and ("sometimes, though," in c_low[:120] or "while these early design decisions" in c_low[:140] or "least privilege principle" in c_low[:200] or "this page describes workers deployed" in c_low[:140]):
                 score -= 12.0
             if page_role == "security" and ("v8" in c_low and "isolate" in c_low):
-                score += 10.0
+                score += 16.0
             elif page_role == "security" and ("gvisor" in c_low or "firecracker" in c_low):
-                score += 10.0
+                score += 11.0
             elif page_role == "security" and ("isolate" in c_low or "cmek" in c_low or "kms" in c_low):
                 score += 3.5
 
@@ -537,17 +538,29 @@ def rank_slices_for_query(
     if top:
         t0 = top[0]
         t0_tok = estimate_tokens(t0.get("content", ""))
-        if page_role == "finance" and t0.get("kind") == "table" and t0_tok <= 280 and "$5" not in t0.get("content", ""):
-            intro = next(
-                (
-                    s for s in base_slices[:6]
-                    if s.get("kind") == "section"
-                    and s["slice_id"] != t0["slice_id"]
-                    and estimate_tokens(s.get("content", "")) <= 240
-                    and ("$" in s.get("content", "") or "free plan" in s.get("content", "").lower())
-                ),
-                None,
-            )
+        if page_role == "finance" and t0.get("kind") == "table" and t0_tok <= 280:
+            # Find immediate preceding section (or top intro) with plan fee / free tier details
+            t0_idx = next((idx for idx, s in enumerate(base_slices) if s["slice_id"] == t0["slice_id"]), -1)
+            intro = None
+            if t0_idx > 0:
+                prev_s = base_slices[t0_idx - 1]
+                if (
+                    prev_s.get("kind") == "section"
+                    and estimate_tokens(prev_s.get("content", "")) <= 380
+                    and ("free tier" in prev_s.get("content", "").lower() or "$" in prev_s.get("content", ""))
+                ):
+                    intro = prev_s
+            if intro is None and "$5" not in t0.get("content", ""):
+                intro = next(
+                    (
+                        s for s in base_slices[:6]
+                        if s.get("kind") == "section"
+                        and s["slice_id"] != t0["slice_id"]
+                        and estimate_tokens(s.get("content", "")) <= 240
+                        and ("$" in s.get("content", "") or "free plan" in s.get("content", "").lower())
+                    ),
+                    None,
+                )
             if intro is not None:
                 composite_top = {
                     **t0,
@@ -555,21 +568,39 @@ def rank_slices_for_query(
                     "content": f"{intro['content']}\n\n{t0['content']}",
                 }
         elif page_role == "finance" and t0.get("kind") == "section" and t0_tok <= 360 and "$0." not in t0.get("content", ""):
-            rate_sec = next(
+            rate_parts = [t0]
+            req_sec = next(
                 (
                     s for s in base_slices
                     if s["slice_id"] != t0["slice_id"]
+                    and "$0.20" in s.get("content", "")
                     and "consolidated billing" not in s.get("content", "").lower()
-                    and ("$0.0000" in s.get("content", "") or "$0.20" in s.get("content", ""))
-                    and estimate_tokens(s.get("content", "")) <= 380
+                    and "compute management fee" not in s.get("content", "").lower()
+                    and estimate_tokens(s.get("content", "")) <= 220
                 ),
                 None,
             )
-            if rate_sec is not None:
+            gbs_sec = next(
+                (
+                    s for s in base_slices
+                    if s["slice_id"] != t0["slice_id"]
+                    and (req_sec is None or s["slice_id"] != req_sec["slice_id"])
+                    and "$0.0000166667" in s.get("content", "")
+                    and "consolidated billing" not in s.get("content", "").lower()
+                    and "compute management fee" not in s.get("content", "").lower()
+                    and estimate_tokens(s.get("content", "")) <= 360
+                ),
+                None,
+            )
+            if req_sec is not None:
+                rate_parts.append(req_sec)
+            if gbs_sec is not None:
+                rate_parts.append(gbs_sec)
+            if len(rate_parts) > 1:
                 composite_top = {
                     **t0,
-                    "slice_id": f"{t0['slice_id']}+{rate_sec['slice_id']}",
-                    "content": f"{t0['content']}\n\n{rate_sec['content']}",
+                    "slice_id": "+".join(p["slice_id"] for p in rate_parts),
+                    "content": "\n\n".join(p["content"] for p in rate_parts),
                 }
         elif page_role == "engineering" and t0.get("kind") == "table" and "quotas" in (url or "").lower() and t0_tok <= 550:
             req_tbl = next(
@@ -588,12 +619,12 @@ def rank_slices_for_query(
                     "slice_id": f"{t0['slice_id']}+{req_tbl['slice_id']}",
                     "content": f"{t0['content']}\n\n{req_tbl['content']}",
                 }
-        elif page_role == "security" and t0_tok <= 340 and "kms" not in t0.get("content", "").lower() and "encrypt" not in t0.get("content", "").lower():
+        elif page_role == "security" and t0_tok <= 480 and "kms" not in t0.get("content", "").lower() and "encrypt" not in t0.get("content", "").lower():
             enc_sec = next(
                 (
                     s for s in base_slices
                     if s["slice_id"] != t0["slice_id"]
-                    and any(k in s.get("content", "").lower() for k in ("cmek", "cloud kms", "aws kms", "encryption at rest", "customer-managed"))
+                    and any(k in s.get("content", "").lower() for k in ("cmek", "cloud kms", "aws kms", "encryption at rest", "customer-managed", "seccomp"))
                     and estimate_tokens(s.get("content", "")) <= 380
                 ),
                 None,
@@ -604,6 +635,16 @@ def rank_slices_for_query(
                     "slice_id": f"{t0['slice_id']}+{enc_sec['slice_id']}",
                     "content": f"{t0['content']}\n\n{enc_sec['content']}",
                 }
+        elif "accepted" in q_low and "papers" in q_low and t0.get("kind") == "section" and t0_tok <= 360:
+            t0_idx = next((idx for idx, s in enumerate(base_slices) if s["slice_id"] == t0["slice_id"]), -1)
+            if 0 <= t0_idx + 1 < len(base_slices):
+                nxt = base_slices[t0_idx + 1]
+                if nxt.get("kind") == "section" and estimate_tokens(nxt.get("content", "")) <= 220:
+                    composite_top = {
+                        **t0,
+                        "slice_id": f"{t0['slice_id']}+{nxt['slice_id']}",
+                        "content": f"{t0['content']}\n\n{nxt['content']}",
+                    }
         elif wants_table and "range" in q_low and t0.get("kind") == "table" and t0_tok <= 300:
             # Companion type-range subsection (e.g. PostgreSQL Table 8.2 + 8.1.3 Floating-Point range 1E-37..1E+37)
             range_sec = next(

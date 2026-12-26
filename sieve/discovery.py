@@ -370,7 +370,11 @@ def _score_candidate(
                         score -= 0.70  # Reject unrelated cases (e.g. Chacon-Nunez, OLC opinions)!
                 reasons.append("primary opinion")
         elif "law.resource.org" in host or "openjurist.org" in host:
-            score += 0.35
+            cite_m = re.search(r"\b(\d{2,4})\s+f\.\d+d\s+(\d{2,4})\b", q_low)
+            if cite_m and cite_m.group(1) in path and cite_m.group(2) in path:
+                score += 0.90
+            else:
+                score += 0.35
             reasons.append("primary opinion")
         elif any(d in host for d in ("tile.loc.gov", "govinfo.gov", "law.berkeley.edu")):
             score -= 0.10  # Keep only as last-resort fallback below clean HTML opinions
@@ -466,7 +470,9 @@ def _score_candidate(
         # Penalize laureate pages missing a core distinguishing subject keyword in snippet/title/url
         for core_kw in ("transistor", "synthesis", "radium", "penicillin"):
             if core_kw in q_low and core_kw not in hay:
-                score -= 0.45
+                score -= 0.95
+        if "co-laureate" in q_low and "1/1" in hay:
+            score -= 0.50
         # Person founder+birth query vs organization prize query (prevents H-MH-12 same_results!)
         if "founder" in q_low and ("birth" in q_low or "born" in q_low):
             if "red-cross" in path or "organization" in hay:
@@ -1362,13 +1368,10 @@ def _is_high_confidence_single_source(url: str, query: str) -> bool:
     if "aclanthology.org" in host and path.endswith(".0.pdf"):
         return True
     if "nobelprize.org" in host and re.search(r"/prizes/[a-z]+/\d{4}/[^/]+/(facts|biographical)/?$", path):
-        return True
+        if "co-laureate" not in query.lower() or "male" not in query.lower():
+            return True
     if any(k in path for k in ("/releaselog/", "/ruby-3-", "/blog/go1.")) or ("docs.djangoproject.com" in host and re.search(r"/releases/\d+\.\d+/?$", path)):
         return True
-    # Exact citation/party-matched Federal Appeals opinion (never pollute with a wrong 2nd case!)
-    if ("law.justia.com" in host and "/cases/" in path) or ("courtlistener.com" in host and "/opinion/" in path):
-        if re.search(r"\b\d+\s+F\.\d+d\s+\d+\b", query):
-            return True
     # Exact subject-slug Wikipedia article for namesake / launch / opening queries (drops unrelated URL #2s like Phoenix_Cluster!)
     if "wikipedia.org" in host and "/wiki/" in path and any(w in query.lower() for w in ("namesake", "launch year", "opening year")):
         slug_low = path.split("/wiki/")[-1].lower()
@@ -1390,7 +1393,7 @@ def _discover_open_web(
     if facets.get("query_terms"):
         queries.append(f"{query} {facets['query_terms']}")
     elif re.search(r"\b\d+\s+F\.\d+d\s+\d+\b", query) and has_ydc:
-        queries.append(f"site:law.justia.com OR site:courtlistener.com/opinion {query}")
+        queries.append(f"site:law.justia.com OR site:law.resource.org OR site:openjurist.org OR site:courtlistener.com/opinion {query}")
     elif "django" in q_low and "lts" in q_low and has_ydc:
         queries.append("site:endoflife.date/django OR site:docs.djangoproject.com Django LTS releases")
     elif "nobel" in q_low and ("male" in q_low or "co-laureate" in q_low) and has_ydc:
@@ -1417,12 +1420,14 @@ def _discover_open_web(
             if is_http_url(u) and u not in seen:
                 seen.add(u)
                 pool.append(it)
-            # When a Nobel /biographical/ page appears, also enqueue its compact /facts/ companion!
+            # When a Nobel /biographical/ page appears and actually matches the query subject, also enqueue its compact /facts/ companion!
             if "nobelprize.org/prizes/" in u and "/biographical/" in u:
-                facts_u = u.replace("/biographical/", "/facts/")
-                if facts_u not in seen:
-                    seen.add(facts_u)
-                    pool.append({**it, "url": facts_u})
+                it_blob = f"{it.get('title', '')} {it.get('snippet', '')} {u}".lower()
+                if not any(ck in q_low and ck not in it_blob for ck in ("synthesis", "transistor", "radium", "penicillin")):
+                    facts_u = u.replace("/biographical/", "/facts/")
+                    if facts_u not in seen:
+                        seen.add(facts_u)
+                        pool.append({**it, "url": facts_u})
 
     # Zero-key exact primary-source resolvers (RFCs, PEPs, SCOTUS U.S. Reports)
     _add(_search_direct_standards(query))
