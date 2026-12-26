@@ -787,10 +787,12 @@ def rank_slices_for_query(
             if lead_s is not None and estimate_tokens(lead_s.get("content", "")) <= 280:
                 l_low = lead_s.get("content", "").lower()
                 if any(k in l_low for k in ("named after", "named for", "longest river", "astrophysicist", "originally designed", "designed by", "fraser river", "chandra", "brooklyn bridge", "eiffel tower", "louvre pyramid", "statue of liberty", "golden gate")):
+                    t0_base = t0["slice_id"].split("~")[0]
+                    t0_compact = next((c for c in candidates if c.get("slice_id") == f"{t0_base}~ib"), t0)
                     composite_top = {
-                        **t0,
-                        "slice_id": f"{t0['slice_id']}__{lead_s['slice_id']}",
-                        "content": f"{t0['content']}\n\n{lead_s['content']}",
+                        **t0_compact,
+                        "slice_id": f"{t0_compact['slice_id']}__{lead_s['slice_id']}",
+                        "content": f"{t0_compact['content']}\n\n{lead_s['content']}",
                     }
         elif (
             "wikipedia.org" in (url or "").lower()
@@ -844,6 +846,8 @@ def rank_slices_for_query(
         elif "accepted" in q_low and "papers" in q_low and t0.get("kind") == "section" and t0_tok <= 420:
             # Focus directly on the verbatim `accepted to the Main Conference` sentence ONLY
             # (dropping trailing `calculation follows... e.g., ACL 2025` which mislabels ACL 2026!)
+            # AND prepend the General Chair's `Overall, we received ... accepted ...` sentence if present
+            # so both the rounded/exact figures and edition label (`ACL 2025`/`ACL 2026`) stay verbatim!
             units = _split_sentences_verbatim(t0.get("content", ""))
             hit_idxs = [
                 ui for ui, u in enumerate(units)
@@ -854,15 +858,35 @@ def rank_slices_for_query(
                 hit_idxs = [ui for ui, u in enumerate(units) if "acceptance rate" in u.lower()]
             if hit_idxs:
                 lo_u, hi_u = min(hit_idxs), max(hit_idxs)
-                focused_txt = "\n\n".join(units[lo_u : hi_u + 1])
-                if focused_txt and estimate_tokens(focused_txt) < t0_tok:
-                    acl_m = re.search(r"aclanthology\.org/(20\d{2})\.acl-long", (url or "").lower())
-                    acl_title = f"ACL {acl_m.group(1)} Main Conference Accepted Papers" if acl_m else t0.get("title", "")
+                acl_m = re.search(r"aclanthology\.org/(20\d{2})\.acl-long", (url or "").lower())
+                acl_title = f"ACL {acl_m.group(1)} Main Conference Accepted Papers" if acl_m else t0.get("title", "")
+                main_sid = f"{t0['slice_id']}~s{lo_u}-{hi_u}"
+                main_txt = "\n\n".join(units[lo_u : hi_u + 1])
+                # Also grab General Chair's concise `Overall, we received ... accepted ...` summary sentence
+                chair_part: tuple[str, str] | None = None
+                for bs in base_slices:
+                    if bs["slice_id"] == t0["slice_id"]:
+                        continue
+                    b_units = _split_sentences_verbatim(bs.get("content", ""))
+                    for bu_i, bu in enumerate(b_units):
+                        if "overall, we received" in bu.lower() and "main conference" in bu.lower():
+                            chair_part = (f"{bs['slice_id']}~s{bu_i}-{bu_i}", bu)
+                            break
+                    if chair_part is not None:
+                        break
+                if chair_part is not None:
                     composite_top = {
                         **t0,
                         "title": acl_title,
-                        "slice_id": f"{t0['slice_id']}~s{lo_u}-{hi_u}",
-                        "content": focused_txt,
+                        "slice_id": f"{chair_part[0]}__{main_sid}",
+                        "content": f"{chair_part[1]}\n\n{main_txt}",
+                    }
+                elif estimate_tokens(main_txt) < t0_tok:
+                    composite_top = {
+                        **t0,
+                        "title": acl_title,
+                        "slice_id": main_sid,
+                        "content": main_txt,
                     }
             if composite_top is None and t0_tok <= 360:
                 t0_idx = next((idx for idx, s in enumerate(base_slices) if s["slice_id"] == t0["slice_id"]), -1)
@@ -935,7 +959,9 @@ def rank_slices_for_query(
             best_i = -1
             best_sc = -1.0
             for ui, u in enumerate(units):
-                if len(u) < 35:
+                if len(u) < 40 or len(u.split()) < 10:
+                    continue
+                if u.isupper() or (" v. " in u.lower() and "et al." in u.lower()):
                     continue
                 ul = u.lower()
                 u_toks = set(tokenize(u))

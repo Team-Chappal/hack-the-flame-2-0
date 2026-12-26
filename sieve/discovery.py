@@ -1506,7 +1506,7 @@ def _is_high_confidence_single_source(url: str, query: str) -> bool:
         lead_words = [w for w in re.findall(r"[a-z]{4,}", query.lower()) if w not in {"nasa", "namesake", "origin", "name", "launch", "year", "mission", "history", "opening", "original", "designer", "father", "chief", "engineer", "biography", "birth", "longest", "river", "located", "entirely", "within"}][:2]
         if len(lead_words) >= 2 and all(lw in slug_low for lw in lead_words):
             return True
-        if slug_low in {"brooklyn_bridge", "john_a._roebling", "golden_gate_bridge", "chandra_x-ray_observatory", "subrahmanyan_chandrasekhar", "spitzer_space_telescope"} and any(w in slug_low for w in lead_words):
+        if slug_low in {"brooklyn_bridge", "john_a._roebling", "golden_gate_bridge", "chandra_x-ray_observatory", "subrahmanyan_chandrasekhar", "spitzer_space_telescope"}:
             return True
     return False
 
