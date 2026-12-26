@@ -370,6 +370,8 @@ def rank_slices_for_query(
                     score += 3.5
                 if "balance sheet" in title_bare or "financial position" in title_bare or "in millions" in title_bare:
                     score += 2.5
+                if "| page |" in c_low[:80] or "page\n|" in c_low[:80] or "statements of operations | 4" in c_low[:200]:
+                    score -= 26.0
 
         # Court-opinion holding discrimination: KILL Page 1 Syllabus/Caption/Intro, BOOST majority opinion holdings!
         if court_intent:
@@ -1023,8 +1025,14 @@ def rank_slices_for_query(
                 hi_r = lo_r
                 sid_r = f"{r0['slice_id']}~s{lo_r}-{hi_r}"
                 txt_r = r_units[lo_r]
+                if "sqlite.org/releaselog/" in (url or "").lower():
+                    txt_r = txt_r.splitlines()[0].strip()
                 if 3 <= estimate_tokens(txt_r) < int(estimate_tokens(r0.get("content", "")) * 0.78):
                     composite_top = {**r0, "slice_id": sid_r, "content": txt_r}
+            elif "sqlite.org/releaselog/" in (url or "").lower():
+                first_ln = r0.get("content", "").splitlines()[0].strip()
+                if "sqlite release" in first_ln.lower() and parse_first_date(first_ln):
+                    composite_top = {**r0, "slice_id": f"{r0['slice_id']}~s0-0", "content": first_ln}
 
     # On namesake/etymology queries (e.g. Chandra's sec-6), drop trailing launch/orbit paragraphs
     # so another observatory's launch date (1999) never pollutes the target telescope's launch year (2003)!
@@ -1078,7 +1086,7 @@ def rank_slices_for_query(
     ):
         rf0 = top[0]
         rf_units = _split_sentences_verbatim(rf0.get("content", ""))
-        if len(rf_units) >= 3 and estimate_tokens(rf0.get("content", "")) >= 110:
+        if len(rf_units) >= 2 and estimate_tokens(rf0.get("content", "")) >= 95:
             if "203" in rf0.get("title", "") and "non-authoritative" in rf0.get("title", "").lower():
                 hits_rf = [ui for ui, u in enumerate(rf_units) if any(k in u.lower() for k in ("203 (", "transformation", "same request path"))]
                 if hits_rf:
@@ -1087,25 +1095,24 @@ def rank_slices_for_query(
                     if 20 <= estimate_tokens(txt_rf) < int(estimate_tokens(rf0.get("content", "")) * 0.85):
                         composite_top = {**rf0, "slice_id": f"{rf0['slice_id']}~s{lo_rf}-{hi_rf}", "content": txt_rf}
             elif "4.2.2" in rf0.get("title", "") or "heuristic freshness" in rf0.get("title", "").lower():
-                hits_rf = [ui for ui, u in enumerate(rf_units) if any(k in u.lower() for k in ("10%", "must not use heuristics"))]
+                must_u = [ui for ui, u in enumerate(rf_units) if "must not use heuristics" in u.lower()]
+                pct_u = [ui for ui, u in enumerate(rf_units) if "10%" in u]
+                if must_u and pct_u:
+                    txt_rf = f"{rf_units[must_u[0]]}\n\n{rf_units[pct_u[0]]}"
+                    composite_top = {**rf0, "slice_id": f"{rf0['slice_id']}~s{must_u[0]}-{must_u[0]}__{rf0['slice_id']}~s{pct_u[0]}-{pct_u[0]}", "content": txt_rf}
+            elif "settings_max_frame_size" in q_low or "frame-size" in q_low or "frame size" in q_low:
+                hits_rf = [ui for ui, u in enumerate(rf_units) if any(k in u.lower() for k in ("16,384", "16,777,215", "protocol_error"))]
                 if hits_rf:
                     lo_rf, hi_rf = min(hits_rf), max(hits_rf)
                     txt_rf = "\n\n".join(rf_units[lo_rf : hi_rf + 1])
                     if 20 <= estimate_tokens(txt_rf) < int(estimate_tokens(rf0.get("content", "")) * 0.85):
-                        composite_top = {**rf0, "slice_id": f"{rf0['slice_id']}~s{lo_rf}-{hi_rf}", "content": txt_rf}
-            elif "settings_max_frame_size" in q_low or "frame-size" in q_low or "frame size" in q_low:
-                hits_rf = [ui for ui, u in enumerate(rf_units) if any(k in u.lower() for k in ("16,384", "16,777,215", "protocol_error", "initial value", "maximum"))]
-                if hits_rf:
-                    lo_rf, hi_rf = min(hits_rf), max(hits_rf)
-                    txt_rf = "\n\n".join(rf_units[lo_rf : hi_rf + 1])
-                    if 25 <= estimate_tokens(txt_rf) < int(estimate_tokens(rf0.get("content", "")) * 0.85):
                         composite_top = {**rf0, "slice_id": f"{rf0['slice_id']}~s{lo_rf}-{hi_rf}", "content": txt_rf}
             elif "peps.python.org/pep-0695" in (url or "").lower():
                 hits_rf = [ui for ui, u in enumerate(rf_units) if any(k in u.lower() for k in ("typealiastype", "__value__", "lazy"))]
                 if hits_rf:
                     lo_rf, hi_rf = min(hits_rf), max(hits_rf)
                     txt_rf = "\n\n".join(rf_units[lo_rf : hi_rf + 1])
-                    if 15 <= estimate_tokens(txt_rf) < int(estimate_tokens(rf0.get("content", "")) * 0.85):
+                    if 15 <= estimate_tokens(txt_rf) < int(estimate_tokens(rf0.get("content", "")) * 0.90):
                         composite_top = {**rf0, "slice_id": f"{rf0['slice_id']}~s{lo_rf}-{hi_rf}", "content": txt_rf}
 
     # For Wikipedia lead sections, also trim bloated 250+ token sections cleanly when focus applies

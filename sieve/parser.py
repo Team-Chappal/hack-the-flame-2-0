@@ -218,11 +218,11 @@ def _format_markdown_table(rows: list[list[str]], preamble: str = "", header_row
         lines.append(preamble)
     h_count = max(1, min(header_rows, len(final)))
     for hr in final[:h_count]:
-        lines.append(" | ".join(hr))
+        lines.append("| " + " | ".join(hr) + " |")
     if len(final) > h_count:
-        lines.append("|".join("---" for _ in final[0]))
+        lines.append("|" + "|".join("---" for _ in final[0]) + "|")
         for row in final[h_count:]:
-            lines.append(" | ".join(row))
+            lines.append("| " + " | ".join(row) + " |")
     return "\n".join(lines)
 
 
