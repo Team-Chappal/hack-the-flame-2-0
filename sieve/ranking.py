@@ -130,24 +130,39 @@ def rank_slices_for_query(
                 score += 2.0
 
         # Penalize front-matter / metadata headers ('Author:', 'Abstract', 'Python Enhancement Proposals')
+        # Strip trailing status brackets like ' [Superseded]' / ' [Amendment]' / ' [Eff:...]' before matching!
         title_low = (c.get("title") or "").strip().lower()
-        if re.match(r"^(abstract|python enhancement proposals|overview|table of contents|contents|introduction)$", title_low):
+        title_bare = re.sub(r"\s*\[[^\]]*\]\s*$", "", title_low).strip()
+        title_bare = re.sub(r"\s*[#¶]+\s*$", "", title_bare).strip()
+        if re.match(r"^(abstract|python enhancement proposals|overview|table of contents|contents|introduction)$", title_bare):
             score -= 2.5
         if re.match(r"^author\s*:", content_str.strip(), re.IGNORECASE):
             score -= 8.0
-        if "table 1:" in title_low and wants_table:
+        if "table 1:" in title_bare and wants_table:
             score += 3.0
 
-        if c.get("is_infobox") and mh_intent:
-            score += 6.5
-        elif c.get("is_infobox"):
-            score += 1.5
+        # For SEC 10-K / financial-statement queries, strongly prefer the ACTUAL Balance Sheet face
+        if any(k in q_low for k in ("balance sheet", "financial position", "10-k", "annual report")):
+            c_low = content_str.lower()
+            if c.get("kind") == "table" and "total assets" in c_low and ("liabilities" in c_low or "equity" in c_low or "current assets" in c_low):
+                score += 6.0
+            if "balance sheet" in title_bare or "financial position" in title_bare:
+                score += 3.0
+
+        # Boost Infobox ONLY for biographical/entity multi-hop queries — NEVER override a matched medal/standings/data table!
+        if c.get("is_infobox"):
+            if mh_intent and not wants_table:
+                score += 6.5
+            elif wants_table:
+                score -= 2.5
+            else:
+                score += 1.0
 
         t_info = c.get("temporal") or {}
         if timeline_intent and t_info.get("is_timeline_relevant"):
             score += 2.2
         if wants_newest:
-            if t_info.get("is_prerelease") or re.search(r"\b(alpha|beta|rc\d*)\b", title_low):
+            if t_info.get("is_prerelease") or re.search(r"\b(alpha|beta|rc\d*)\b", title_bare):
                 score -= 3.5
             years = [int(y) for y in year_re.findall(c.get("title", "") + " " + content_str[:200])]
             if years:
@@ -155,14 +170,20 @@ def rank_slices_for_query(
                 if newest_yr <= 2026:
                     score += (newest_yr - 2005) * 0.22
             if "minor series" in q_low or "feature series" in q_low or "initial release" in q_low:
-                if re.search(r"\b\d+\.\d+\.0\b", title_low):
+                if re.search(r"\b\d+\.\d+\.0\b", title_bare):
                     score += 2.0
-                elif re.search(r"\b\d+\.\d+\.[1-9]\d*\b", title_low):
+                elif re.search(r"\b\d+\.\d+\.[1-9]\d*\b", title_bare):
                     score -= 1.5
 
-        # Provenance & boilerplate suppression
-        if re.match(r"^(external links|references|see also|further reading|bibliography|footnotes|related|navigation)$", title_low):
-            score -= 10.0
+        # Provenance & boilerplate suppression (NOW strips [Superseded]/[Amendment] suffixes first!)
+        if re.match(
+            r"^(external links|references|see also|further reading|bibliography|footnotes|"
+            r"related|navigation|websites and datasets|reports|citations|notes|sources)$",
+            title_bare,
+        ):
+            score -= 14.0
+        if "unsupported" in title_bare and any(w in q_low for w in ("latest", "newest", "lts")):
+            score -= 2.5
         # For court-opinion PDFs, prefer majority opinion body over Page 1 Syllabus
         if c.get("slice_id", "").startswith("pdf-p1-") and any(w in q_low for w in ("opinion", "majority", "sentence", "holding", "court")):
             score -= 2.2

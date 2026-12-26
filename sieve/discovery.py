@@ -111,7 +111,7 @@ AUTHORITY_DOMAINS = (
     "aws.amazon.com", "cloudflare.com", ".gov", ".edu", ".ac.uk",
 )
 # Sites known to serve Cloudflare/WAF 403s or timeouts when an identical open primary source exists
-WAF_PENALTY_DOMAINS = ("supreme.justia.com", "olympics.com", "fifa.com", "investor.")
+WAF_PENALTY_DOMAINS = ("supreme.justia.com", "olympics.com", "fifa.com", "investor.", "markaicode.com", "simple.wikipedia.org")
 _YOUCOM_CLIENT = httpx.Client(
     timeout=httpx.Timeout(6.0, connect=3.5),
     limits=httpx.Limits(max_connections=16, max_keepalive_connections=8),
@@ -281,6 +281,10 @@ def _score_candidate(
             reasons.append("open court opinion")
     if "whitepapers/" in path and "aws.amazon.com" in host:
         score -= 0.20
+    if "/s/dm/optimization/" in path:
+        score -= 0.35
+    if path.endswith("/index.md"):
+        score -= 0.05  # Prefer canonical HTML page over duplicate index.md
     if "condensed" in hay and ("opinion" in q_low or "exact sentence" in q_low):
         score -= 0.35
     if "rfc-editor.org" in host and path.endswith(".html"):
