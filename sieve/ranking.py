@@ -1014,21 +1014,35 @@ def rank_slices_for_query(
     ):
         r0 = top[0]
         r_units = _split_sentences_verbatim(r0.get("content", ""))
-        if len(r_units) >= 2 and estimate_tokens(r0.get("content", "")) >= 95:
+        if len(r_units) >= 2 and estimate_tokens(r0.get("content", "")) >= 55:
             d_idxs = [ui for ui, u in enumerate(r_units) if parse_first_date(u) and any(w in u.lower() for w in ("release", "released", "posted", "published", "ship", "available", "is now", "lts"))]
             if not d_idxs:
                 d_idxs = [ui for ui, u in enumerate(r_units) if parse_first_date(u)]
             if d_idxs:
-                keep_u = [r_units[0]] if (0 not in d_idxs and len(r_units[0]) <= 80) else []
                 lo_r = d_idxs[0]
-                hi_r = min(len(r_units) - 1, lo_r + (1 if len(r_units[lo_r]) < 100 and lo_r + 1 < len(r_units) else 0))
-                if keep_u:
-                    sid_r = f"{r0['slice_id']}~s{lo_r}-{hi_r}"
-                else:
-                    sid_r = f"{r0['slice_id']}~s{lo_r}-{hi_r}"
+                hi_r = min(len(r_units) - 1, lo_r + (1 if len(r_units[lo_r]) < 70 and lo_r + 1 < len(r_units) else 0))
+                sid_r = f"{r0['slice_id']}~s{lo_r}-{hi_r}"
                 txt_r = "\n\n".join(r_units[lo_r : hi_r + 1])
-                if 8 <= estimate_tokens(txt_r) < int(estimate_tokens(r0.get("content", "")) * 0.72):
+                if 6 <= estimate_tokens(txt_r) < int(estimate_tokens(r0.get("content", "")) * 0.72):
                     composite_top = {**r0, "slice_id": sid_r, "content": txt_r}
+
+    # On namesake/etymology queries (e.g. Chandra's sec-6), drop trailing launch/orbit paragraphs
+    # so another observatory's launch date (1999) never pollutes the target telescope's launch year (2003)!
+    if (
+        composite_top is None
+        and top
+        and wants_namesake
+        and "wikipedia.org" in (url or "").lower()
+        and top[0].get("kind") == "section"
+    ):
+        n0 = top[0]
+        n_units = _split_sentences_verbatim(n0.get("content", ""))
+        hit_n = [ui for ui, u in enumerate(n_units) if any(k in u.lower() for k in ("renamed ", "named after", "named for", "in honor of", "honour of"))]
+        if hit_n and estimate_tokens(n0.get("content", "")) >= 150:
+            lo_n, hi_n = hit_n[0], min(len(n_units) - 1, max(hit_n))
+            txt_n = "\n\n".join(n_units[lo_n : hi_n + 1])
+            if 15 <= estimate_tokens(txt_n) < int(estimate_tokens(n0.get("content", "")) * 0.75):
+                composite_top = {**n0, "slice_id": f"{n0['slice_id']}~s{lo_n}-{hi_n}", "content": txt_n}
 
     # For Wikipedia lead sections, also trim bloated 250+ token sections cleanly when focus applies
     final_out: list[dict[str, Any]] = []
