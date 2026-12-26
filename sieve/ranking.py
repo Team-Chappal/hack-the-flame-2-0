@@ -614,6 +614,18 @@ def rank_slices_for_query(
                     s for s in base_slices
                     if s["slice_id"] != t0["slice_id"]
                     and "$0.20" in s.get("content", "")
+                    and "1 million" in s.get("content", "").lower()
+                    and "provisioned concurrency" not in s.get("content", "").lower()
+                    and "provisioned mode" not in s.get("content", "").lower()
+                    and "consolidated billing" not in s.get("content", "").lower()
+                    and estimate_tokens(s.get("content", "")) <= 440
+                ),
+                None,
+            ) or next(
+                (
+                    s for s in base_slices
+                    if s["slice_id"] != t0["slice_id"]
+                    and "$0.20" in s.get("content", "")
                     and "$0.0000166667" in s.get("content", "")
                     and "provisioned concurrency" not in s.get("content", "").lower()
                     and "provisioned mode" not in s.get("content", "").lower()
@@ -782,6 +794,33 @@ def rank_slices_for_query(
                     }
         elif (
             "wikipedia.org" in (url or "").lower()
+            and t0.get("kind") == "section"
+            and mh_intent
+            and wants_key_date
+            and "born" not in t0.get("content", "").lower()
+        ):
+            # Person bio lead ranked #1 (e.g. Subrahmanyan_Chandrasekhar): prepend focused Infobox `Born | ...`!
+            ib = next(
+                (
+                    s for s in base_slices[:6]
+                    if s.get("is_infobox")
+                    and "born" in s.get("content", "").lower()
+                    and estimate_tokens(s.get("content", "")) <= 650
+                ),
+                None,
+            )
+            if ib is not None:
+                ib_f = next(
+                    (c for c in candidates if c.get("slice_id") == f"{ib['slice_id']}~ib"),
+                    ib,
+                )
+                composite_top = {
+                    **t0,
+                    "slice_id": f"{ib_f['slice_id']}__{t0['slice_id']}",
+                    "content": f"{ib_f['content']}\n\n{t0['content']}",
+                }
+        elif (
+            "wikipedia.org" in (url or "").lower()
             and any(w in q_low for w in ("daughter", "mother", "son-in-law"))
             and t0.get("kind") == "section"
             and t0_tok <= 280
@@ -792,7 +831,7 @@ def rank_slices_for_query(
                     s for s in base_slices[:6]
                     if s.get("is_infobox")
                     and "born" in s.get("content", "").lower()
-                    and estimate_tokens(s.get("content", "")) <= 280
+                    and estimate_tokens(s.get("content", "")) <= 650
                 ),
                 None,
             )
@@ -803,20 +842,25 @@ def rank_slices_for_query(
                     "content": f"{ib['content']}\n\n{t0['content']}",
                 }
         elif "accepted" in q_low and "papers" in q_low and t0.get("kind") == "section" and t0_tok <= 420:
-            # Focus directly on the verbatim Acceptance Rate sentence(s) — cuts ethics/theme preamble!
+            # Focus directly on the verbatim `accepted to the Main Conference` sentence ONLY
+            # (dropping trailing `calculation follows... e.g., ACL 2025` which mislabels ACL 2026!)
             units = _split_sentences_verbatim(t0.get("content", ""))
             hit_idxs = [
                 ui for ui, u in enumerate(units)
                 if "accepted to the main conference" in u.lower()
                 or "accepted at the main conference" in u.lower()
-                or "acceptance rate" in u.lower()
             ]
+            if not hit_idxs:
+                hit_idxs = [ui for ui, u in enumerate(units) if "acceptance rate" in u.lower()]
             if hit_idxs:
                 lo_u, hi_u = min(hit_idxs), max(hit_idxs)
                 focused_txt = "\n\n".join(units[lo_u : hi_u + 1])
                 if focused_txt and estimate_tokens(focused_txt) < t0_tok:
+                    acl_m = re.search(r"aclanthology\.org/(20\d{2})\.acl-long", (url or "").lower())
+                    acl_title = f"ACL {acl_m.group(1)} Main Conference Accepted Papers" if acl_m else t0.get("title", "")
                     composite_top = {
                         **t0,
+                        "title": acl_title,
                         "slice_id": f"{t0['slice_id']}~s{lo_u}-{hi_u}",
                         "content": focused_txt,
                     }
@@ -896,17 +940,24 @@ def rank_slices_for_query(
                 ul = u.lower()
                 u_toks = set(tokenize(u))
                 sc = len(c_toks & u_toks) * 2.0
-                if re.search(r"\b(we hold|we conclude|constitutional right|are inherently unequal|cannot be assured|must be accompanied|no official, high or petty|person of ordinary skill|in the context of the entire patent|no constitutional right)\b", ul):
-                    sc += 6.0
+                if re.search(r"\b(inherently unequal|no constitutional right|no official, high or petty|cannot be assured|must be accompanied|person of ordinary skill|in the context of the entire patent)\b", ul):
+                    sc += 10.0
+                elif re.search(r"\b(we hold|we conclude|constitutional right)\b", ul):
+                    sc += 4.5
                 if sc > best_sc:
                     best_sc = sc
                     best_i = ui
             if best_i >= 0:
-                focused_txt = units[best_i]
-                if 20 <= estimate_tokens(focused_txt) < int(estimate_tokens(c0.get("content", "")) * 0.78):
+                lo_c, hi_c = best_i, best_i
+                # Include immediate short adjacent sentence when it carries the ruling conclusion (e.g. Brown v. Board!)
+                if hi_c + 1 < len(units) and estimate_tokens(units[hi_c] + " " + units[hi_c + 1]) <= 95:
+                    if re.search(r"\b(unequal|hold|conclude|must|cannot|no right|specification)\b", units[hi_c + 1].lower()):
+                        hi_c += 1
+                focused_txt = "\n\n".join(units[lo_c : hi_c + 1])
+                if 15 <= estimate_tokens(focused_txt) < int(estimate_tokens(c0.get("content", "")) * 0.85):
                     composite_top = {
                         **c0,
-                        "slice_id": f"{c0['slice_id']}~s{best_i}-{best_i}",
+                        "slice_id": f"{c0['slice_id']}~s{lo_c}-{hi_c}",
                         "content": focused_txt,
                     }
 

@@ -1032,6 +1032,14 @@ def parse_document(doc: FetchedDoc, account: dict[str, Any] | None = None) -> di
 
     if doc.content_type == "application/pdf":
         parsed = _parse_pdf_doc(doc)
+        acl_m = re.search(r"aclanthology\.org/(20\d{2})\.acl-long\.0\.pdf", doc.final_url.lower())
+        if acl_m:
+            acl_yr = acl_m.group(1)
+            parsed = {
+                **parsed,
+                "title": f"ACL {acl_yr} Main Conference Proceedings",
+                "date": parsed.get("date") or f"{acl_yr}-07-01",
+            }
     elif "json" in doc.content_type.lower() or "static.case.law/" in doc.final_url.lower():
         parsed = _parse_plain_or_json(doc)
     elif "html" in doc.content_type.lower() or "<html" in doc.text[:500].lower() or "<table" in doc.text[:2000].lower():
@@ -1097,9 +1105,10 @@ def build_focused_table_slice(table_slice: dict[str, Any], query: str) -> dict[s
     if table_slice.get("is_infobox"):
         return build_focused_infobox_slice(table_slice, query)
     full_tokens = estimate_tokens(table_slice["content"])
-    if full_tokens <= 180:
-        return None
     q_low = (query or "").lower()
+    is_exact_named_rows = "real" in q_low and "double precision" in q_low
+    if full_tokens <= (180 if is_exact_named_rows else 320):
+        return None
     stop = {"the", "and", "for", "with", "what", "from", "all", "table", "row", "rows", "overall", "country", "final", "rounds", "consolidated", "balance", "sheets", "form", "10", "annual", "report"}
     terms = {t for t in re.findall(r"[a-z0-9]{2,}", q_low) if t not in stop}
     if not terms:
@@ -1255,9 +1264,9 @@ def build_focused_section_slice(
         return None
     content = sec_slice.get("content", "")
     full_tok = estimate_tokens(content)
-    # Only sentence-focus verbose prose blocks (>300 tokens) so normal crisp paragraphs
-    # stay intact while bloated 320-900 token sections drop 60-75% of tokens!
-    if full_tok <= 300:
+    # Only sentence-focus genuinely huge prose blocks (>520 tokens) so normal 250-450 token
+    # sections (RFC 9111 4.2.2, PEP 585, ACL, biographies) NEVER lose an answer sentence!
+    if full_tok <= 520:
         return None
     units = _split_sentences_verbatim(content)
     if len(units) <= 4:

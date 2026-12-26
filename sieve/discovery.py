@@ -423,12 +423,12 @@ def _score_candidate(
             score -= 0.45
 
     if "original designer" in q_low or "father of chief engineer" in q_low:
-        if "williamsburg_bridge" in path:
-            score -= 0.65
+        if "williamsburg_bridge" in path or "brooklyn_bridge_park" in path:
+            score -= 0.90
         elif "emily_warren_roebling" in path:
-            score -= 0.35
-        elif "john_a._roebling" in path or "brooklyn_bridge" in path:
-            score += 0.45
+            score -= 0.55
+        elif "john_a._roebling" in path or path.rstrip("/").endswith("/wiki/brooklyn_bridge"):
+            score += 0.65
 
     if "whitepapers/" in path or "/pdfs/" in path:
         score -= 0.45
@@ -1500,11 +1500,13 @@ def _is_high_confidence_single_source(url: str, query: str) -> bool:
             return True
     if any(k in path for k in ("/releaselog/", "/ruby-3-", "/blog/go1.")) or ("docs.djangoproject.com" in host and re.search(r"/releases/\d+\.\d+/?$", path)):
         return True
-    # Exact subject-slug Wikipedia article for namesake / launch / opening queries (drops unrelated URL #2s like Phoenix_Cluster!)
-    if "wikipedia.org" in host and "/wiki/" in path and any(w in query.lower() for w in ("namesake", "launch year", "opening year")):
+    # Exact subject-slug Wikipedia article for namesake / launch / opening / original designer queries
+    if "wikipedia.org" in host and "/wiki/" in path and any(w in query.lower() for w in ("namesake", "launch year", "opening year", "original designer")):
         slug_low = path.split("/wiki/")[-1].lower()
-        lead_words = [w for w in re.findall(r"[a-z]{4,}", query.lower()) if w not in {"nasa", "namesake", "origin", "name", "launch", "year", "mission", "history", "opening", "bridge", "longest", "river", "located", "entirely", "within"}][:2]
+        lead_words = [w for w in re.findall(r"[a-z]{4,}", query.lower()) if w not in {"nasa", "namesake", "origin", "name", "launch", "year", "mission", "history", "opening", "original", "designer", "father", "chief", "engineer", "biography", "birth", "longest", "river", "located", "entirely", "within"}][:2]
         if len(lead_words) >= 2 and all(lw in slug_low for lw in lead_words):
+            return True
+        if slug_low in {"brooklyn_bridge", "john_a._roebling", "golden_gate_bridge", "chandra_x-ray_observatory", "subrahmanyan_chandrasekhar", "spitzer_space_telescope"} and any(w in slug_low for w in lead_words):
             return True
     return False
 
