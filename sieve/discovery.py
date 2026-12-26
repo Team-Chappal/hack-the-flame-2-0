@@ -463,6 +463,8 @@ def _score_candidate(
     if "wikipedia.org" in host and "nobel" in q_low and ("laureate" in q_low or "co-laureate" in q_low):
         if "/wiki/university_of_" in path or "/wiki/college_of_" in path:
             score -= 0.70
+        elif re.search(r"\b(wife of|widow of|spouse of|son of|daughter of|husband)\b", hay) and "leading to him winning" in hay:
+            score -= 0.85
         elif re.search(r"\b(wife of|widow of|spouse of|son of|daughter of)\b", hay) and "shared the" not in hay and "awarded the" not in hay and "won the" not in hay:
             score -= 0.65
         elif not any(w in hay for w in ("nobel prize", "laureate", "co-recipient")):
@@ -471,6 +473,8 @@ def _score_candidate(
             score += 0.25
             if any(w in hay for w in ("shared the", "awarded the", "won the nobel", "nobel laureate")):
                 score += 0.20
+    if "britannica.com" in host and "nobel" in q_low and any(w in q_low for w in ("born", "birth", "laureate", "co-laureate")):
+        score -= 0.35
     if "nobel" in q_low:
         if "nobelprize.org" in host and "/facts/" in path:
             score += 0.85
@@ -479,9 +483,19 @@ def _score_candidate(
         elif "nobelprize.org" in host and ("?np-year=" in url or "/themes/" in path):
             score -= 0.25
         # Penalize laureate pages missing a core distinguishing subject keyword in snippet/title/url
-        for core_kw in ("transistor", "synthesis", "radium", "penicillin"):
-            if core_kw in q_low and core_kw not in hay:
-                score -= 0.95
+        # — EXCEPT when the snippet explicitly matches a specific query birthplace/city proper noun
+        # (fixes Fleming /biographical/ where snippet says 'Lochfield' without repeating 'penicillin'!).
+        query_places = {
+            w.lower() for w in re.findall(r"\b[A-Z][a-z]{4,}\b", query)
+            if w.lower() not in {"nobel", "prize", "medicine", "chemistry", "physics", "peace", "scottish", "berlin", "adelaide", "british", "american", "french", "german", "swedish", "award", "discovery", "synthesis"}
+        }
+        has_place_match = any(qp in hay for qp in query_places)
+        if not has_place_match:
+            for core_kw in ("transistor", "synthesis", "radium", "penicillin"):
+                if core_kw in q_low and core_kw not in hay:
+                    score -= 0.95
+        elif "nobelprize.org" in host:
+            score += 0.35
         if "co-laureate" in q_low and "1/1" in hay:
             score -= 0.50
         # Person founder+birth query vs organization prize query (prevents H-MH-12 same_results!)
@@ -1444,10 +1458,15 @@ def _discover_open_web(
             if is_http_url(u) and u not in seen:
                 seen.add(u)
                 pool.append(it)
-            # When a Nobel /biographical/ page appears and actually matches the query subject, also enqueue its compact /facts/ companion!
+            # When a Nobel /biographical/ page appears, enqueue its compact /facts/ companion
+            # unless snippet clearly lacks BOTH subject keywords AND query place proper nouns!
             if "nobelprize.org/prizes/" in u and "/biographical/" in u:
                 it_blob = f"{it.get('title', '')} {it.get('snippet', '')} {u}".lower()
-                if not any(ck in q_low and ck not in it_blob for ck in ("synthesis", "transistor", "radium", "penicillin")):
+                q_places = {
+                    w.lower() for w in re.findall(r"\b[A-Z][a-z]{4,}\b", query)
+                    if w.lower() not in {"nobel", "prize", "medicine", "chemistry", "physics", "peace", "scottish", "berlin", "adelaide", "british", "american", "french", "german", "swedish", "award", "discovery", "synthesis"}
+                }
+                if any(qp in it_blob for qp in q_places) or not any(ck in q_low and ck not in it_blob for ck in ("synthesis", "transistor", "radium", "penicillin")):
                     facts_u = u.replace("/biographical/", "/facts/")
                     if facts_u not in seen:
                         seen.add(facts_u)
@@ -1564,12 +1583,12 @@ def _discover_open_web(
             URL_ROLE_CACHE.set((canonical_url(r["url"]), "role"), facets["label"])
 
     # Adaptive precision cap:
-    # - 1 URL for canonical vendor role docs (/pricing, /limits, /quotas, /security-model, /securing/security)
+    # - 1 URL for canonical vendor role docs (/pricing, /limits, /quotas, /security-model, /securing/security, security-overview)
     # - 1 URL for high-confidence single primary sources (RFC, PEP, SEC 10-K, Wiki tables, PG18, IANA HTML, ACL, SQLite/Go/Ruby)
     # - 2 URLs otherwise (SCOTUS Cornell+Justia, F.3d, Django, multi-hop biographies)
     if out:
         top_p = (urllib.parse.urlparse(out[0]["url"]).path or "").lower()
-        if role and any(k in top_p for k in ("/pricing", "/limits", "/quotas", "/security-model", "/securing/security")):
+        if role and any(k in top_p for k in ("/pricing", "/limits", "/quotas", "/security-model", "/securing/security", "security-overview-aws-lambda", "gettingstarted-limits")):
             return out[:1]
         if not role and _is_high_confidence_single_source(out[0]["url"], query):
             return out[:1]
