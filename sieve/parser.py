@@ -147,17 +147,12 @@ def _expand_html_table(table: etree._Element) -> tuple[list[list[str]], int]:
 
 
 def _clean_table_row(row: list[str]) -> list[str]:
-    """Merge standalone currency symbol cells ('$' | '59,268') -> '$59,268' cleanly."""
-    out: list[str] = []
-    i = 0
-    while i < len(row):
-        cell = row[i].strip()
-        if cell in {"$", "€", "£"} and i + 1 < len(row) and row[i + 1].strip():
-            out.append(f"{cell}{row[i + 1].strip()}")
-            i += 2
-            continue
-        out.append(cell)
-        i += 1
+    """Keep column indices aligned; fold standalone '$' cell into the next value cell WITHOUT shifting siblings."""
+    out = [c.strip() for c in row]
+    for i in range(len(out) - 1):
+        if out[i] in {"$", "€", "£"} and out[i + 1]:
+            out[i + 1] = f"{out[i]}{out[i + 1]}"
+            out[i] = ""
     return out
 
 
@@ -166,7 +161,6 @@ def _format_markdown_table(rows: list[list[str]], preamble: str = "", header_row
         return ""
     cleaned = [_clean_table_row(r) for r in rows]
     max_cols = max(len(r) for r in cleaned)
-    # Pad ragged rows after currency merge and drop columns that are completely empty
     padded = [r + [""] * (max_cols - len(r)) for r in cleaned]
     keep = [c for c in range(max_cols) if any(r[c] for r in padded)]
     if not keep:
@@ -617,8 +611,11 @@ def _parse_html_doc(doc: FetchedDoc) -> dict[str, Any]:
                 if own_text and len(own_text) >= 15:
                     cur_paras.append(own_text)
                 _walk(child, in_ugc=child_ugc, in_quoted=child_quoted)
-                if child_ugc and not prev_ugc:
+                # Pack consecutive sibling UGC items into compact slices instead of 1 slice per review!
+                if child_ugc and not prev_ugc and len(cur_paras) > 25:
                     _flush_section()
+                    cur_ugc = prev_ugc
+                elif not in_ugc and not child_ugc:
                     cur_ugc = prev_ugc
                 continue
 

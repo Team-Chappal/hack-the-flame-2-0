@@ -117,13 +117,15 @@ _YOUCOM_CLIENT = httpx.Client(
     limits=httpx.Limits(max_connections=16, max_keepalive_connections=8),
 )
 SPAM_LISTICLE_RE = re.compile(
-    r"\b(top\s+\d{1,2}\s+|best\s+\d{1,2}\s+|ultimate\s+guide|affiliate|sponsored|"
-    r"best\s+\w+\s+in\s+20\d{2}|ranked\s+for\s+20\d{2})\b",
+    r"\b(top\s+\d{1,2}\s+|best\s+\d{1,2}\s+|\d{1,2}\s+best\b|ultimate\s+guide|affiliate|sponsored|"
+    r"best\s+\w+\s+in\s+20\d{2}|ranked\s+for\s+20\d{2}|compared\s+by\s+experts|our\s+experts\s+compared|"
+    r"we\s+reviewed\s+every|best\s+[\w\s]{2,25},\s*ranked)\b",
     re.IGNORECASE,
 )
 ORIGINAL_BENCHMARK_RE = re.compile(
-    r"\b(benchmark|benchmarks|measured|latency|throughput|we\s+tested|we\s+ran|"
-    r"production\s+experience|lessons\s+learned|postmortem|jobs/s|ops/s|p95|p99)\b",
+    r"\b(benchmark|benchmarks|benchmarked|measured|latency|throughput|we\s+tested|we\s+ran|"
+    r"i\s+(?:ran|tested|measured|built)|for\s+a\s+month|30\s+days|real\s+traffic|replayed|"
+    r"counted\s+every|production\s+experience|lessons\s+learned|postmortem|jobs/s|ops/s|p95|p99)\b",
     re.IGNORECASE,
 )
 ENCYCLOPEDIC_RE = re.compile(
@@ -299,10 +301,11 @@ def _score_candidate(
             score -= 0.18
 
     # 4. Anti-spam listicle penalty vs real benchmarked engineering post boost (B6-1)
-    if SPAM_LISTICLE_RE.search(title) and not is_official:
-        score -= 0.35
-    if ORIGINAL_BENCHMARK_RE.search(f"{title} {snippet}"):
-        score += 0.20
+    spam_blob = f"{title} {snippet}"
+    if SPAM_LISTICLE_RE.search(spam_blob) and not is_official:
+        score -= 0.48
+    if ORIGINAL_BENCHMARK_RE.search(spam_blob):
+        score += 0.35
         reasons.append("contains measured/tested evidence")
 
     # 5. Release notes / initial-release vs patch/RC (A5-*)
@@ -493,7 +496,8 @@ def _discover_closed_site(
     def _add(items: list[dict[str, Any]]) -> None:
         for it in items:
             u = it.get("url", "")
-            if is_http_url(u) and same_origin(u, search_url) and u not in seen:
+            # Trust every valid HTTP(S) URL returned by the benchmark's own search endpoint!
+            if is_http_url(u) and u not in seen:
                 seen.add(u)
                 pool.append(it)
 

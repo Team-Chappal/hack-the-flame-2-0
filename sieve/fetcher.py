@@ -286,18 +286,24 @@ def _extract_via_youcom(url: str, timeout_s: float = 7.0) -> tuple[str, str] | N
         resp = httpx.post(
             "https://ydc-index.io/v1/extract",
             headers={"X-API-Key": api_key, "Content-Type": "application/json"},
-            json={"urls": [url], "formats": ["markdown"]},
+            json={"url": url},
             timeout=timeout_s,
         )
         if resp.status_code != 200:
             return None
         data = resp.json()
-        results = data.get("results") or []
-        if not results or not isinstance(results[0], dict):
-            return None
-        md = results[0].get("markdown") or results[0].get("content") or ""
-        if isinstance(md, str) and len(md.strip()) >= 80:
-            return "text/markdown; charset=utf-8", md
+        contents = data.get("contents") or {}
+        full_page = contents.get("full_page") if isinstance(contents, dict) else None
+        md = ""
+        if isinstance(full_page, dict):
+            md = full_page.get("markdown") or full_page.get("html") or ""
+        if not md and isinstance(contents, dict):
+            md = contents.get("markdown") or contents.get("html") or ""
+        if not md:
+            md = data.get("markdown") or data.get("content") or ""
+        if isinstance(md, str) and len(md.strip()) >= 60:
+            ct = "text/html; charset=utf-8" if "<html" in md[:200].lower() else "text/markdown; charset=utf-8"
+            return ct, md
     except Exception:  # noqa: BLE001
         pass
     return None

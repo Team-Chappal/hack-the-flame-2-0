@@ -134,7 +134,10 @@ def rank_slices_for_query(
                 elif re.search(r"\b\d+\.\d+\.[1-9]\d*\b", c.get("title", "")):
                     score -= 1.5
 
-        # Provenance: slightly prefer authoritative / quoted artifacts over unverified UGC
+        # Provenance & boilerplate suppression (stop 'External links' / 'References' beating real content!)
+        title_low = (c.get("title") or "").strip().lower()
+        if re.match(r"^(external links|references|see also|further reading|bibliography|footnotes|related|navigation)$", title_low):
+            score -= 10.0
         trust = c.get("trust", "authoritative")
         if trust == "unverified_ugc":
             score -= 0.8

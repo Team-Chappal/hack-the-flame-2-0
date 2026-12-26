@@ -208,8 +208,10 @@ def sanitize_section_text(
     """
     warnings: list[dict[str, str]] = []
     cleaned, had_zw = strip_zero_width(text)
-    if had_zw:
-        warnings.append(make_warning("injection", "Stripped invisible zero-width Unicode characters."))
+    # Only warn on zero-width Unicode when paired with suspicious directive text
+    # (avoids false `injection` warnings on benign Wikipedia LTR/BOM characters!).
+    if had_zw and looks_like_injection(cleaned):
+        warnings.append(make_warning("injection", "Stripped invisible zero-width Unicode characters alongside suspicious directive."))
 
     if is_quoted:
         if looks_like_injection(cleaned):

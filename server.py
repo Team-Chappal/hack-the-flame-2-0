@@ -15,11 +15,40 @@ import argparse
 import json
 import os
 import sys
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import httpx
+
+_TRACE_LOCK = threading.Lock()
+
+
+def _trace_event(endpoint: str, payload: dict[str, Any], status: int, reply: dict[str, Any], ms: int) -> None:
+    trace_path = os.environ.get("SIEVE_TRACE_FILE", "").strip()
+    if not trace_path:
+        return
+    # Strictly omit `account` credentials/cookies!
+    safe_req = {k: v for k, v in payload.items() if k != "account"}
+    if "account" in payload:
+        acct = payload.get("account")
+        safe_req["has_account"] = bool(acct)
+        safe_req["has_cookie"] = isinstance(acct, dict) and bool(acct.get("cookie"))
+    if endpoint == "/find":
+        safe_reply = {"n": len(reply.get("results", [])), "urls": [r.get("url") for r in reply.get("results", [])[:3]], "err": reply.get("error")}
+    elif endpoint == "/inspect":
+        safe_reply = {"n": len(reply.get("outline", [])), "top3": reply.get("outline", [])[:3], "warn": reply.get("warnings"), "err": reply.get("error")}
+    else:
+        c = reply.get("content", "")
+        safe_reply = {"slice_id": reply.get("slice_id"), "len": len(c), "head": c[:180], "warn": reply.get("warnings"), "err": reply.get("error")}
+    rec = {"ep": endpoint, "ms": ms, "status": status, "req": safe_req, "reply": safe_reply}
+    try:
+        with _TRACE_LOCK, open(trace_path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _load_dotenv(env_path: Path | None = None) -> None:
@@ -151,6 +180,16 @@ def handle_open(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             "warnings": doc.warnings or [make_warning("login_required", "Sign-in required.")],
         }
 
+    # Never echo misleading login-wall placeholder text (e.g. '0 replies shown.') as real content!
+    if doc.login_blocked:
+        return 200, {
+            "slice_id": slice_id,
+            "kind": "section",
+            "content": "Access blocked: sign-in required to view this resource.",
+            "date": None,
+            "warnings": doc.warnings or [make_warning("login_required", "Sign-in required.")],
+        }
+
     parsed = parse_document(doc, account=account)
     chosen = resolve_slice_by_id(parsed, slice_id)
     if chosen is None:
@@ -239,7 +278,9 @@ class EngineHandler(BaseHTTPRequestHandler):
         if payload.get("contract") != CONTRACT:
             self._send_json(400, make_error("unsupported", f"Expected contract '{CONTRACT}'."))
             return
+        t0 = time.monotonic()
         status, reply = handler(payload)
+        _trace_event(self.path, payload, status, reply, int((time.monotonic() - t0) * 1000))
         self._send_json(status, reply, max_bytes=MAX_RESPONSE_BYTES[self.path])
 
 
