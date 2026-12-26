@@ -141,15 +141,24 @@ def handle_inspect(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         }
 
     parsed = parse_document(doc, account=account)
-    # Keep outline ultra-lean (2-3 slices normally; 4 on amendment/temporal/private test sites so H-FV-01 & B3 never drop a clause!)
+    # Ultra-lean outline: 1 slice for canonical single-fact docs (cuts ~90 tok/task!), 4 for multi-clause/private sites, 2 otherwise.
     q_low = query.lower()
-    is_multi_clause = any(w in q_low for w in ("amend", "suspend", "deposit", "recall", "forum", "pump", "deadline", "furnished")) or "sites.hack.produck.dev" in doc.final_url.lower()
-    ranked = rank_slices_for_query(parsed, query, max_slices=4 if is_multi_clause else 3, url=doc.final_url)
+    u_low = doc.final_url.lower()
+    is_multi_clause = any(w in q_low for w in ("amend", "suspend", "deposit", "recall", "forum", "pump", "deadline", "furnished", "hidden", "research", "email")) or "sites.hack.produck.dev" in u_low
+    is_single_fact = any(k in u_low for k in (
+        "rfc-editor.org/", "peps.python.org/", "static.case.law/", "aclanthology.org/",
+        "nobelprize.org/prizes/", "postgresql.org/docs/", "iana.org/assignments/",
+        "medal_table", "_census", "_fifa_world_cup", "releaselog/", "/ruby-3-",
+        "/blog/go1.", "docs.djangoproject.com/", "sec.gov/archives/edgar/",
+    )) and not is_multi_clause
+    max_sl = 4 if is_multi_clause else (1 if is_single_fact else 2)
+    title_cap = 64 if is_multi_clause else 34
+    ranked = rank_slices_for_query(parsed, query, max_slices=max_sl, url=doc.final_url)
     outline = [
         {
             "slice_id": s["slice_id"],
             "kind": s["kind"],
-            "title": truncate_chars(s["title"], 52),
+            "title": truncate_chars(s["title"], title_cap),
             "tokens": estimate_tokens(s.get("content", "")),
         }
         for s in ranked

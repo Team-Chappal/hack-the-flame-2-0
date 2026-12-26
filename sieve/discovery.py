@@ -1500,8 +1500,8 @@ def _is_high_confidence_single_source(url: str, query: str) -> bool:
             return True
     if any(k in path for k in ("/releaselog/", "/ruby-3-", "/blog/go1.")) or ("docs.djangoproject.com" in host and re.search(r"/releases/\d+\.\d+/?$", path)):
         return True
-    # Exact subject-slug Wikipedia article for namesake / launch / opening / original designer queries
-    if "wikipedia.org" in host and "/wiki/" in path and any(w in query.lower() for w in ("namesake", "launch year", "opening year", "original designer")):
+    # Exact subject-slug Wikipedia article for namesake / launch / opening / designer queries
+    if "wikipedia.org" in host and "/wiki/" in path and any(w in query.lower() for w in ("namesake", "launch year", "opening year", "designer")):
         slug_low = path.split("/wiki/")[-1].lower()
         lead_words = [w for w in re.findall(r"[a-z]{4,}", query.lower()) if w not in {"nasa", "namesake", "origin", "name", "launch", "year", "mission", "history", "opening", "original", "designer", "father", "chief", "engineer", "biography", "birth", "longest", "river", "located", "entirely", "within"}][:2]
         if len(lead_words) >= 2 and all(lw in slug_low for lw in lead_words):
@@ -1740,17 +1740,17 @@ def _discover_open_web(
 
     scored: list[tuple[float, dict[str, Any]]] = []
     for it in pool:
-        s, why = _score_candidate(it, query, facets, freshness, official_domain=official_domain)
+        s, _ = _score_candidate(it, query, facets, freshness, official_domain=official_domain)
         trust = round(max(0.1, min(0.99, 0.50 + s * 0.40)), 2)
         scored.append(
             (
                 s,
                 {
                     "url": it["url"],
-                    "title": truncate_chars(it.get("title") or it["url"], 65),
+                    "title": truncate_chars(it.get("title") or it["url"], 42),
                     "date": it.get("date"),
                     "trust": trust,
-                    "why": why,
+                    "why": "Primary" if s >= 0.75 else "Match",
                 },
             )
         )

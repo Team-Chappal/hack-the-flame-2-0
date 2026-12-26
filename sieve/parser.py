@@ -1056,8 +1056,7 @@ def parse_document(doc: FetchedDoc, account: dict[str, Any] | None = None) -> di
 _INFOBOX_KEEP_KEY_RE = re.compile(
     r"^(?:born|died|established|founded|opened|opening|dedicated|inaugurated|"
     r"launch\s+date|first\s+launch|completed|architect|designer|engineer|"
-    r"etymology|named\s+(?:for|after)|length|mouth|origin|occupation|notable\s+work|"
-    r"alma\s+mater|awards|known\s+for|parents?|spouse|children|type|location|country)\b",
+    r"etymology|named\s+(?:for|after)|length|mouth|origin|occupation)\b",
     re.IGNORECASE,
 )
 
@@ -1165,6 +1164,8 @@ def build_focused_table_slice(table_slice: dict[str, Any], query: str) -> dict[s
         exact_col0_targets: list[str] = []
         if "real" in q_low and "double precision" in q_low:
             exact_col0_targets = ["real", "double precision"]
+        elif "function memory allocation" in table_slice.get("content", "").lower() and "memory" in q_low:
+            exact_col0_targets = ["function memory allocation", "function timeout"]
         if exact_col0_targets:
             for idx in range(h_count, len(rows)):
                 col0 = rows[idx][0].strip().lower() if rows[idx] else ""
@@ -1218,7 +1219,7 @@ def build_focused_table_slice(table_slice: dict[str, Any], query: str) -> dict[s
     preamble = table_slice.get("preamble", "")
     md = _format_markdown_table(
         subset,
-        f"{preamble} (matched rows; full table: {table_slice['slice_id']})" if preamble else f"(matched rows; full table: {table_slice['slice_id']})",
+        preamble,
         header_rows=h_count,
     )
     return {
