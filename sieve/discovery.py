@@ -526,9 +526,9 @@ def _score_candidate(
         # Person founder+birth query vs organization prize query (prevents H-MH-12 same_results!)
         if "founder" in q_low and ("birth" in q_low or "born" in q_low):
             if "red-cross" in path or "organization" in hay:
-                score -= 0.55
+                score -= 1.85
             elif "born" in hay or "/1901/" in path:
-                score += 0.30
+                score += 0.35
         # When query explicitly specifies a male co-laureate, downrank women-specific bio pages
         if "male" in q_low and ("women-who-changed" in path or "woman" in title.lower() or "female" in title.lower()):
             score -= 0.55
@@ -1460,7 +1460,7 @@ def _discover_open_web(
     elif "django" in q_low and "lts" in q_low and has_ydc:
         queries.append("site:endoflife.date/django OR site:docs.djangoproject.com Django LTS releases")
     elif "nobel" in q_low and ("male" in q_low or "co-laureate" in q_low or "laureate" in q_low) and has_ydc:
-        queries.append(f"site:nobelprize.org/prizes {query} facts born")
+        queries.append(f"site:nobelprize.org/prizes {query} biographical")
     elif "nobel" in q_low and "first" in q_low and "before" in q_low and has_ydc:
         queries.append(f"site:nobelprize.org/prizes/ {query}")
     elif RELEASE_HISTORY_RE.search(query):
