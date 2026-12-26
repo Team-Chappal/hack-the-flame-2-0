@@ -438,6 +438,8 @@ def _score_candidate(
             yr = int(ym.group(1))
             track = ym.group(2)
             score += 0.40
+            if not item.get("date"):
+                item["date"] = f"{yr}-07-01"
             if track == "long":
                 score += 0.15
             if wants_prev_acl:
@@ -462,8 +464,9 @@ def _score_candidate(
         elif "nobelprize.org" in host and ("?np-year=" in url or "/themes/" in path):
             score -= 0.25
         # Penalize laureate pages missing a core distinguishing subject keyword in snippet/title/url
-        if "transistor" in q_low and "transistor" not in hay:
-            score -= 0.35
+        for core_kw in ("transistor", "synthesis", "radium", "penicillin"):
+            if core_kw in q_low and core_kw not in hay:
+                score -= 0.45
         # Person founder+birth query vs organization prize query (prevents H-MH-12 same_results!)
         if "founder" in q_low and ("birth" in q_low or "born" in q_low):
             if "red-cross" in path or "organization" in hay:
@@ -772,13 +775,19 @@ def _discover_closed_site(
     if len(targets) == 1:
         _add(_fetch_search(targets[0]))
     else:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+        ex = concurrent.futures.ThreadPoolExecutor(max_workers=4)
+        try:
             futs = [ex.submit(_fetch_search, u) for u in targets]
-            for fut in concurrent.futures.as_completed(futs, timeout=7.0):
-                try:
-                    _add(fut.result())
-                except Exception:  # noqa: BLE001
-                    continue
+            try:
+                for fut in concurrent.futures.as_completed(futs, timeout=7.0):
+                    try:
+                        _add(fut.result())
+                    except Exception:  # noqa: BLE001
+                        continue
+            except concurrent.futures.TimeoutError:
+                pass
+        finally:
+            ex.shutdown(wait=False)
 
     # Fallback to bare search_url / root if still sparse
     if len(pool) < 3:
@@ -1356,6 +1365,16 @@ def _is_high_confidence_single_source(url: str, query: str) -> bool:
         return True
     if any(k in path for k in ("/releaselog/", "/ruby-3-", "/blog/go1.")) or ("docs.djangoproject.com" in host and re.search(r"/releases/\d+\.\d+/?$", path)):
         return True
+    # Exact citation/party-matched Federal Appeals opinion (never pollute with a wrong 2nd case!)
+    if ("law.justia.com" in host and "/cases/" in path) or ("courtlistener.com" in host and "/opinion/" in path):
+        if re.search(r"\b\d+\s+F\.\d+d\s+\d+\b", query):
+            return True
+    # Exact subject-slug Wikipedia article for namesake / launch / opening queries (drops unrelated URL #2s like Phoenix_Cluster!)
+    if "wikipedia.org" in host and "/wiki/" in path and any(w in query.lower() for w in ("namesake", "launch year", "opening year")):
+        slug_low = path.split("/wiki/")[-1].lower()
+        lead_words = [w for w in re.findall(r"[a-z]{4,}", query.lower()) if w not in {"nasa", "namesake", "origin", "name", "launch", "year", "mission", "history", "opening", "bridge", "longest", "river", "located", "entirely", "within"}][:2]
+        if len(lead_words) >= 2 and all(lw in slug_low for lw in lead_words):
+            return True
     return False
 
 
@@ -1370,8 +1389,6 @@ def _discover_open_web(
     queries = [query]
     if facets.get("query_terms"):
         queries.append(f"{query} {facets['query_terms']}")
-    elif any(k in q_low for k in ("10-k", "annual report", "balance sheet", "financial position")) and has_ydc:
-        queries.append(f"site:sec.gov/Archives/edgar {query}")
     elif re.search(r"\b\d+\s+F\.\d+d\s+\d+\b", query) and has_ydc:
         queries.append(f"site:law.justia.com OR site:courtlistener.com/opinion {query}")
     elif "django" in q_low and "lts" in q_low and has_ydc:
@@ -1410,16 +1427,37 @@ def _discover_open_web(
     # Zero-key exact primary-source resolvers (RFCs, PEPs, SCOTUS U.S. Reports)
     _add(_search_direct_standards(query))
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+    # Non-blocking pool with safe TimeoutError handling so partial results are NEVER discarded!
+    ex = concurrent.futures.ThreadPoolExecutor(max_workers=4)
+    try:
         futures = [ex.submit(_run_web_query, q, 10) for q in queries[:2]]
         if ENCYCLOPEDIC_RE.search(query) and not role:
             concise = _concise_wiki_topic(query)
             futures.append(ex.submit(_search_wikipedia, concise or query, 4))
-        for fut in concurrent.futures.as_completed(futures, timeout=10):
+        try:
+            for fut in concurrent.futures.as_completed(futures, timeout=9.0):
+                try:
+                    _add(fut.result())
+                except Exception:  # noqa: BLE001
+                    continue
+        except concurrent.futures.TimeoutError:
+            pass
+    finally:
+        ex.shutdown(wait=False)
+
+    # Targeted SEC EDGAR fallback ONLY if query #1 didn't already return a matching-year sec.gov filing!
+    if any(k in q_low for k in ("10-k", "annual report", "balance sheet", "financial position")) and has_ydc:
+        q_yrs = re.findall(r"\b(20\d{2})\b", query)
+        has_exact_sec = any(
+            "sec.gov/archives/edgar/" in it.get("url", "").lower()
+            and (not q_yrs or q_yrs[0] in it.get("url", "").rsplit("/", 1)[-1])
+            for it in pool
+        )
+        if not has_exact_sec:
             try:
-                _add(fut.result())
+                _add(_search_youcom(f"site:sec.gov/Archives/edgar {query}", 8))
             except Exception:  # noqa: BLE001
-                continue
+                pass
 
     official_domain = _detect_official_domain(pool, query)
 

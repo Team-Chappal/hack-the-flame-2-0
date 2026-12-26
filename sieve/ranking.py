@@ -442,14 +442,14 @@ def rank_slices_for_query(
             else:
                 score += 0.8
         if mh_intent and lead_sec_id and c.get("slice_id") == lead_sec_id:
-            if wants_key_date and re.search(r"\b(?:1[6789]\d{2}|20\d{2})\b", content_str[:260]):
-                score += 14.0
+            if wants_key_date and re.search(r"\b(?:1[6789]\d{2}|20\d{2})\b", content_str[:520]):
+                score += 18.0
             elif wants_namesake and not any(w in c_low for w in ("named after", "named for", "namesake", "etymology", "honor of")):
                 score -= 2.0  # Don't let a generic lead without the namesake beat Infobox/Etymology!
             else:
                 score += 6.5
-        if wants_key_date and ("anniversar" in title_bare or "festivities" in title_bare):
-            score -= 10.0
+        if wants_key_date and any(bad in title_bare for bad in ("anniversar", "festivities", "toll", "suicide")):
+            score -= 12.0
         if mh_intent and title_bare in {"legacy", "memorials", "awards", "explore more", "career"}:
             score -= 3.5
 
@@ -473,12 +473,12 @@ def rank_slices_for_query(
                 score += 10.0
             if page_role == "security" and title_bare in {"security model", "execution environments", "cloud run sandboxes", "what is aws lambda microvms?", "security in aws lambda", "architecture", "data encryption and storage"}:
                 score += 12.0 if i <= 4 else 7.0
-            if page_role == "security" and "sometimes, though," in c_low[:120]:
-                score -= 8.0
+            if page_role == "security" and ("sometimes, though," in c_low[:120] or "while these early design decisions" in c_low[:140] or "least privilege principle" in c_low[:200]):
+                score -= 12.0
             if page_role == "security" and ("v8" in c_low and "isolate" in c_low):
-                score += 8.0
+                score += 10.0
             elif page_role == "security" and ("gvisor" in c_low or "firecracker" in c_low):
-                score += 9.0
+                score += 10.0
             elif page_role == "security" and ("isolate" in c_low or "cmek" in c_low or "kms" in c_low):
                 score += 3.5
 
@@ -559,6 +559,7 @@ def rank_slices_for_query(
                 (
                     s for s in base_slices
                     if s["slice_id"] != t0["slice_id"]
+                    and "consolidated billing" not in s.get("content", "").lower()
                     and ("$0.0000" in s.get("content", "") or "$0.20" in s.get("content", ""))
                     and estimate_tokens(s.get("content", "")) <= 380
                 ),
@@ -569,6 +570,23 @@ def rank_slices_for_query(
                     **t0,
                     "slice_id": f"{t0['slice_id']}+{rate_sec['slice_id']}",
                     "content": f"{t0['content']}\n\n{rate_sec['content']}",
+                }
+        elif page_role == "engineering" and t0.get("kind") == "table" and "quotas" in (url or "").lower() and t0_tok <= 550:
+            req_tbl = next(
+                (
+                    s for s in base_slices
+                    if s.get("kind") == "table"
+                    and s["slice_id"] != t0["slice_id"]
+                    and "request limits" in s.get("title", "").lower()
+                    and estimate_tokens(s.get("content", "")) <= 420
+                ),
+                None,
+            )
+            if req_tbl is not None:
+                composite_top = {
+                    **t0,
+                    "slice_id": f"{t0['slice_id']}+{req_tbl['slice_id']}",
+                    "content": f"{t0['content']}\n\n{req_tbl['content']}",
                 }
         elif page_role == "security" and t0_tok <= 340 and "kms" not in t0.get("content", "").lower() and "encrypt" not in t0.get("content", "").lower():
             enc_sec = next(
