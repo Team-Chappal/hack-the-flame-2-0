@@ -667,7 +667,7 @@ def _parse_html_doc(doc: FetchedDoc) -> dict[str, Any]:
         and not any(s.get("trust") in {"unverified_ugc", "quoted_artifact"} for s in slices)
         and not any(s.get("is_infobox") for s in slices)
         and not any((s.get("temporal") or {}).get("is_timeline_relevant") for s in slices)
-        and not re.search(r"related|page\s+\d+", " ".join(s.get("title", "").lower() for s in slices))
+        and not re.search(r"page\s+\d+", " ".join(s.get("title", "").lower() for s in slices))
     ):
         combined = "\n\n".join(s["content"] for s in slices if s.get("content"))
         summary_slice = {

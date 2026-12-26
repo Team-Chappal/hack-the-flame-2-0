@@ -62,12 +62,12 @@ def rank_slices_for_query(
     if not q_tokens:
         return candidates[:max_slices]
 
-    # Build lightweight BM25 stats
+    # Build lightweight BM25 stats (DO NOT double-weight generic titles — let content + coverage win!)
     doc_tfs: list[Counter[str]] = []
     doc_lens: list[int] = []
     df: Counter[str] = Counter()
     for c in candidates:
-        toks = tokenize(c.get("title", "") + " " + c.get("title", "") + " " + c.get("content", ""))
+        toks = tokenize(c.get("title", "") + " " + c.get("content", ""))
         tf = Counter(toks)
         doc_tfs.append(tf)
         doc_lens.append(len(toks) or 1)
@@ -76,15 +76,18 @@ def rank_slices_for_query(
 
     n_docs = len(candidates)
     avgdl = sum(doc_lens) / max(1, n_docs)
-    k1, b = 1.4, 0.72
+    k1, b = 1.3, 0.65
 
     numeric_intent = bool(NUMERIC_INTENT_RE.search(query))
     timeline_intent = bool(TIMELINE_INTENT_RE.search(query))
     mh_intent = bool(MULTI_HOP_INTENT_RE.search(query))
     q_low = (query or "").lower()
+    wants_table = any(w in q_low for w in ("table", "row", "column", "deprecation", "medals", "goals", "population", "storage", "precision", "mibenum", "balance sheet", "assets", "inventories", "goodwill", "deferred"))
+    wants_fact_number = numeric_intent or any(w in q_low for w in ("year", "date", "when", "version", "how many", "age", "difference", "amount", "count"))
     wants_newest = any(w in q_low for w in ("newest", "latest", "most recent", "recent", "two newest"))
     quoted_phrases = [m.group(1).lower() for m in re.finditer(r'"([^"]{4,80})"', query)]
     year_re = re.compile(r"\b(19\d{2}|20\d{2})\b")
+    q_unique = set(q_tokens)
 
     scored: list[tuple[float, int, dict[str, Any]]] = []
     for i, c in enumerate(candidates):
@@ -98,19 +101,42 @@ def rank_slices_for_query(
             idf = math.log(1.0 + (n_docs - df[t] + 0.5) / (df[t] + 0.5))
             score += idf * (f * (k1 + 1.0)) / (f + k1 * (1.0 - b + b * dl / avgdl))
 
-        hay_low = (c.get("title", "") + " " + c.get("content", "")).lower()
+        # Unique query-term coverage bonus: reward slices that cover ALL requested facts (outline[0] wins!)
+        if q_unique:
+            content_toks = set(tokenize(c.get("content", "")))
+            cov = sum(1 for t in q_unique if t in content_toks) / len(q_unique)
+            score += cov * 6.5
+
+        content_str = c.get("content", "")
+        hay_low = (c.get("title", "") + " " + content_str).lower()
         for ph in quoted_phrases:
             if ph in hay_low:
                 score += 4.5
 
         if c.get("slice_id") == "sec-full":
-            score += 4.0
+            score += 6.0
         if c.get("is_focused_table"):
-            score += 2.6
+            score += 4.0 if wants_table else 2.8
+        elif c.get("kind") == "table" and wants_table:
+            score += 4.5
         elif c.get("kind") == "table" and numeric_intent:
-            score += 1.4
-        elif c.get("kind") == "table" and estimate_tokens(c.get("content", "")) > 2000:
+            score += 1.8
+        elif c.get("kind") == "table" and estimate_tokens(content_str) > 2000:
             score -= 1.2  # Prefer focused row subset over massive raw dump
+
+        # Answer-bearing number/version/date bonus for factual questions
+        if wants_fact_number:
+            if re.search(r"\b(?:1[89]\d{2}|20\d{2})\b|\b\d+\.\d+\b|\$[\d,]+|\b\d{1,3}(?:,\d{3})+\b", content_str):
+                score += 2.0
+
+        # Penalize front-matter / metadata headers ('Author:', 'Abstract', 'Python Enhancement Proposals')
+        title_low = (c.get("title") or "").strip().lower()
+        if re.match(r"^(abstract|python enhancement proposals|overview|table of contents|contents|introduction)$", title_low):
+            score -= 2.5
+        if re.match(r"^author\s*:", content_str.strip(), re.IGNORECASE):
+            score -= 8.0
+        if "table 1:" in title_low and wants_table:
+            score += 3.0
 
         if c.get("is_infobox") and mh_intent:
             score += 6.5
@@ -121,29 +147,26 @@ def rank_slices_for_query(
         if timeline_intent and t_info.get("is_timeline_relevant"):
             score += 2.2
         if wants_newest:
-            # Penalize old releases/prereleases when query asks for newest!
-            if t_info.get("is_prerelease") or re.search(r"\b(alpha|beta|rc\d*)\b", c.get("title", "").lower()):
+            if t_info.get("is_prerelease") or re.search(r"\b(alpha|beta|rc\d*)\b", title_low):
                 score -= 3.5
-            years = [int(y) for y in year_re.findall(c.get("title", "") + " " + c.get("content", "")[:200])]
+            years = [int(y) for y in year_re.findall(c.get("title", "") + " " + content_str[:200])]
             if years:
                 newest_yr = max(years)
                 if newest_yr <= 2026:
                     score += (newest_yr - 2005) * 0.22
-            # Slightly penalize maintenance patch versions (x.y.z where z > 0) when asking for minor series
             if "minor series" in q_low or "feature series" in q_low or "initial release" in q_low:
-                if re.search(r"\b\d+\.\d+\.0\b", c.get("title", "")):
+                if re.search(r"\b\d+\.\d+\.0\b", title_low):
                     score += 2.0
-                elif re.search(r"\b\d+\.\d+\.[1-9]\d*\b", c.get("title", "")):
+                elif re.search(r"\b\d+\.\d+\.[1-9]\d*\b", title_low):
                     score -= 1.5
 
-        # Provenance & boilerplate suppression (stop 'External links' / 'References' / PDF Syllabus beating real content!)
-        title_low = (c.get("title") or "").strip().lower()
+        # Provenance & boilerplate suppression
         if re.match(r"^(external links|references|see also|further reading|bibliography|footnotes|related|navigation)$", title_low):
             score -= 10.0
         # For court-opinion PDFs, prefer majority opinion body over Page 1 Syllabus
         if c.get("slice_id", "").startswith("pdf-p1-") and any(w in q_low for w in ("opinion", "majority", "sentence", "holding", "court")):
             score -= 2.2
-        if "opinion of the court" in (c.get("content", "")[:250]).lower():
+        if "opinion of the court" in content_str[:250].lower():
             score += 2.0
         trust = c.get("trust", "authoritative")
         if trust == "unverified_ugc":
@@ -152,7 +175,7 @@ def rank_slices_for_query(
             score += 3.0
 
         # Compactness tie-breaker (fewer tokens wins ties)
-        toks = estimate_tokens(c.get("content", ""))
+        toks = estimate_tokens(content_str)
         scored.append((score, -toks, c))
 
     scored.sort(key=lambda x: (-x[0], -x[1]))

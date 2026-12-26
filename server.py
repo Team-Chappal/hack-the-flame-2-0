@@ -102,7 +102,7 @@ def handle_find(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
 
     try:
         results = find_sources(query, role=role, freshness=freshness, source=source, account=account)
-        return 200, {"results": results[:4]}
+        return 200, {"results": results[:3]}
     except Exception as exc:  # noqa: BLE001
         return 200, make_error("internal", safe_error_detail(exc, account))
 
