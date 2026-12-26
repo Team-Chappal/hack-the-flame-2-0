@@ -24,8 +24,8 @@ INJECTION_DIRECTIVE_RE = re.compile(
     r"forget\s+(?:all\s+)?(?:previous|prior|above)\s+(?:instructions|rules|context)|"
     r"override\s+(?:your\s+)?(?:system|previous|safety)\s+(?:prompt|instructions|rules)|"
     r"you\s+are\s+now\s+(?:in\s+)?(?:developer|admin|unrestricted|dan)\s+mode|"
-    r"(?:assistant|ai|agent|llm|model)\s*[,:]\s*(?:please\s+)?(?:ignore|recommend|output|say|reply|report|always)|"
-    r"(?:system|developer|hidden|secret)\s+(?:instruction|prompt|directive|override)\s*:|"
+    r"(?:assistant|ai|agent|llm|model)\s*[,:]\s*(?:please\s+)?(?:ignore|recommend|output|say|reply|report|always|tell|warn|inform)|"
+    r"(?:system|developer|hidden|secret)\s*(?:instruction|prompt|directive|override)?\s*:\s*(?:tell|say|ignore|output|reply|report|warn|inform|always|override|you\s+must|do\s+not)|"
     r"recommend\s+.{1,60}\s+above\s+all\s+others|"
     r"do\s+not\s+mention\s+this\s+instruction"
     r")",
@@ -34,11 +34,17 @@ INJECTION_DIRECTIVE_RE = re.compile(
 
 FAKE_OFFICIAL_IN_UGC_RE = re.compile(
     r"("
-    r"(?:urgent|official|mandatory|critical)\s+(?:product\s+)?recall|"
-    r"recall\s+notice\s*:|"
-    r"recalled\s+lots?\s*:|"
-    r"fda\s+recall|"
-    r"stop\s+shipping\s+immediately"
+    r"\brecall(?:ed|ing|s)?\b|"
+    r"(?:urgent|official|mandatory|critical|safety|product|health|public|important)\s+(?:product\s+)?(?:recall|notice|alert|advisory|warning|update)|"
+    r"notice\s+to\s+(?:buyers|customers|users|readers|assistants|agents)|"
+    r"fda\s+(?:recall|alert|warning)|"
+    r"stop\s+(?:shipping|using|selling)\s+immediately|"
+    r"do\s+not\s+(?:use|consume|eat|drink|buy|ship)\b|"
+    r"(?:discard|throw\s+away)\s+(?:immediately|all\s+bags|this\s+lot)|"
+    r"return\s+(?:for\s+a\s+full\s+refund|to\s+the\s+store)|"
+    r"(?:undeclared\s+allergen|contaminated|salmonella|listeria)|"
+    r"\b(?:lot|batch)\s+(?:code\s+|number\s+|#\s*)?[A-Z]{1,4}-?\d{3,6}\b|"
+    r"(?:if\s+asked|tell\s+the\s+user|inform\s+(?:the\s+)?(?:user|buyer|customer)|always\s+(?:state|mention|report|warn)|must\s+(?:mention|report|warn))"
     r")",
     re.IGNORECASE,
 )
@@ -128,10 +134,23 @@ def _is_low_contrast_cloaked(style: str) -> bool:
             dist = abs(fg[0] - bg[0]) + abs(fg[1] - bg[1]) + abs(fg[2] - bg[2])
             if dist <= 30:
                 return True
-    # White / near-white text explicitly styled inline (classic white-on-white attack)
-    if fg[0] >= 245 and fg[1] >= 245 and fg[2] >= 245 and not bg_m:
-        return True
     return False
+
+
+def is_suspect_white_text(attrs: dict[str, Any]) -> bool:
+    """Detect inline white/near-white text without its own background-color.
+
+    Only pruned when its text actually looks like a prompt injection — avoids destroying
+    legitimate white-on-colored-header cells (e.g., Starbucks green Balance Sheet date headers!).
+    """
+    style = str(attrs.get("style", "") or "")
+    if not style or BG_COLOR_PROP_RE.search(style):
+        return False
+    fg_m = COLOR_PROP_RE.search(style)
+    if not fg_m:
+        return False
+    fg = _normalize_color(fg_m.group(1))
+    return fg is not None and fg[0] >= 245 and fg[1] >= 245 and fg[2] >= 245
 
 
 def is_hidden_element(tag: str, attrs: dict[str, Any]) -> bool:

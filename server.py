@@ -102,7 +102,8 @@ def handle_find(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
 
     try:
         results = find_sources(query, role=role, freshness=freshness, source=source, account=account)
-        return 200, {"results": results[:3]}
+        cap = 3 if isinstance(source, dict) and source.get("search_url") else 2
+        return 200, {"results": results[:cap]}
     except Exception as exc:  # noqa: BLE001
         return 200, make_error("internal", safe_error_detail(exc, account))
 
@@ -139,13 +140,13 @@ def handle_inspect(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         }
 
     parsed = parse_document(doc, account=account)
-    # Keep outline lean (top 6 slices, 60-char titles) to minimize total task replyTokens!
-    ranked = rank_slices_for_query(parsed, query, max_slices=6)
+    # Keep outline ultra-lean (top 4 slices, 50-char titles) to minimize total task replyTokens!
+    ranked = rank_slices_for_query(parsed, query, max_slices=4, url=doc.final_url)
     outline = [
         {
             "slice_id": s["slice_id"],
             "kind": s["kind"],
-            "title": truncate_chars(s["title"], 60),
+            "title": truncate_chars(s["title"], 64),
             "tokens": estimate_tokens(s.get("content", "")),
         }
         for s in ranked

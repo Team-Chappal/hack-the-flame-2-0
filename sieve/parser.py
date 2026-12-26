@@ -29,16 +29,45 @@ from sieve.models import (
 from sieve.security import (
     is_hidden_element,
     is_quoted_research_context,
+    is_suspect_white_text,
     is_ugc_element,
     looks_like_injection,
     sanitize_section_text,
 )
-from sieve.temporal import classify_temporal_tags, extract_document_date
+from sieve.temporal import classify_temporal_tags, extract_document_date, parse_first_date, parse_target_date
 
 SKIP_TAGS = {"script", "style", "noscript", "template", "head", "nav", "footer"}
 HEADING_TAGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 BLOCK_CONTAINER_TAGS = {"article", "main", "section", "div", "body", "aside", "li", "dd", "dt"}
 TEXT_LEAF_TAGS = {"p", "li", "dd", "dt", "blockquote", "pre", "figcaption"}
+
+UI_CHROME_RE = re.compile(
+    r"^(?:open the search menu|close the search menu|skip to (?:main )?content|"
+    r"toggle navigation|menu|search|close|back to top|print this page|share this page)$",
+    re.IGNORECASE,
+)
+TABLE_CAPTION_P_RE = re.compile(
+    r"^(?:table\s+\d+[\w.\-]*\b|consolidated\s+(?:balance\s+sheets?|statements?\s+of\s+financial\s+position)|"
+    r"balance\s+sheets?|\(\s*(?:dollars\s+)?in\s+(?:millions|thousands|billions))",
+    re.IGNORECASE,
+)
+TABLE_DATE_HDR_RE = re.compile(
+    r"(?:\b(?:19|20)\d{2}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|"
+    r"in\s+(?:millions|thousands|billions)|as\s+of\b|years?\s+ended\b|fiscal\s+year)",
+    re.IGNORECASE,
+)
+MONEY_VAL_RE = re.compile(r"(?:\$\s*[\d,]+|\b\d{1,3},\d{3}\b)")
+
+
+def _remove_preserving_tail(parent: etree._Element, child: etree._Element) -> None:
+    """Remove an element while preserving its `.tail` text (critical for Wikipedia Infobox dates!)."""
+    if child.tail:
+        prev = child.getprevious()
+        if prev is not None:
+            prev.tail = (prev.tail or "") + child.tail
+        else:
+            parent.text = (parent.text or "") + child.tail
+    parent.remove(child)
 
 UNIT_HINT_RE = re.compile(
     r"(\(\s*in\s+(?:millions|thousands|billions|dollars|usd|eur|gbp|octets|bytes|gib|mb|percent)[^)]{0,40}\)|"
@@ -143,6 +172,24 @@ def _expand_html_table(table: etree._Element) -> tuple[list[list[str]], int]:
     keep_cols = [c for c in range(max_col) if any(r[c] for r in out)]
     clean_rows = [[r[c] for c in keep_cols] for r in out]
     header_count = max(1, min(4, thead_rows if thead_rows > 0 else 1, len(clean_rows)))
+    # Auto-extend header_count (up to 3) ONLY for financial unit/date header rows inside <tbody>
+    # (e.g. Row 0: "(In millions)", Row 1: "| June 30, | 2023 | 2022 |" or "| | September 30, 2023 |"),
+    # NEVER for data rows whose col 0 is a version/entity name like "1.27" or "France"!
+    while header_count < min(3, len(clean_rows) - 1):
+        row_cells = clean_rows[header_count]
+        cand_row = " ".join(row_cells).strip()
+        col0 = (row_cells[0] if row_cells else "").strip()
+        if not cand_row or MONEY_VAL_RE.search(cand_row):
+            break
+        is_unit_or_blank_hdr = (
+            not col0
+            or bool(re.search(r"in\s+(?:millions|thousands|billions)|as\s+of\b|years?\s+ended\b|fiscal\s+year", cand_row, re.IGNORECASE))
+            or bool(re.fullmatch(r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2},?(?:\s+\d{4})?", col0, re.IGNORECASE))
+        )
+        if is_unit_or_blank_hdr and TABLE_DATE_HDR_RE.search(cand_row):
+            header_count += 1
+        else:
+            break
     return clean_rows, header_count
 
 
@@ -257,10 +304,13 @@ def _parse_pdf_doc(doc: FetchedDoc) -> dict[str, Any]:
     is_opinion_pdf = any(k in doc.final_url.lower() for k in ("usrep", "court", "opinion", "scotus"))
 
     with pymupdf.open(stream=doc.body_bytes, filetype="pdf") as pdf:
-        for page_num in range(min(len(pdf), 60)):
+        max_pages = 80 if is_opinion_pdf else 60
+        for page_num in range(min(len(pdf), max_pages)):
+            if page_num >= 20 and (time.monotonic() - t0) > 4.5:
+                break
             page = pdf[page_num]
             # Table extraction only when fast & likely tabular
-            if not is_opinion_pdf and (time.monotonic() - t0) < 3.0:
+            if not is_opinion_pdf and (time.monotonic() - t0) < 2.5:
                 try:
                     tf = page.find_tables()
                     if tf and tf.tables:
@@ -290,12 +340,15 @@ def _parse_pdf_doc(doc: FetchedDoc) -> dict[str, Any]:
                 except Exception:  # noqa: BLE001
                     pass
 
-            # Reading-order text (handles multi-column PDFs cleanly)
-            raw_text = page.get_text("text", sort=True) or ""
+            # Use default block reading order (sort=False) so 2-column Federal Reporter / ACL PDFs
+            # are NEVER interleaved across columns! Then de-hyphenate line-wrap word splits.
+            raw_text = page.get_text("text", sort=False) or ""
+            raw_text = re.sub(r"([A-Za-z])-\s*\n\s*([a-z])", r"\1\2", raw_text)
+            raw_text = re.sub(r"([A-Za-z])-\s+([a-z])", r"\1\2", raw_text)
             if page_num == 0:
                 full_text_head = raw_text[:2000]
             paras = [p.strip() for p in re.split(r"\n{2,}", raw_text) if p.strip()]
-            chunks = _split_paragraphs_into_chunks(paras, target_tokens=380, max_tokens=500)
+            chunks = _split_paragraphs_into_chunks(paras, target_tokens=360, max_tokens=480)
             for ci, ch in enumerate(chunks, start=1):
                 cleaned, w_list, tier = sanitize_section_text(ch, heading=f"Page {page_num + 1}")
                 warnings.extend(w_list)
@@ -357,20 +410,20 @@ def _parse_html_doc(doc: FetchedDoc) -> dict[str, Any]:
     except Exception:  # noqa: BLE001
         tree = lxml_html.fromstring(f"<html><body>{raw_html}</body></html>")
 
-    # 1. Inspect HTML comments for hidden injection attacks, then remove comments
+    # 1. Inspect HTML comments for hidden injection attacks, then remove comments preserving tail text
     for comment in tree.xpath("//comment()"):
         c_text = str(comment.text or "")
         if looks_like_injection(c_text):
             hidden_attacks += 1
         parent = comment.getparent()
         if parent is not None:
-            parent.remove(comment)
+            _remove_preserving_tail(parent, comment)
 
     # 2. Extract page title
     title_nodes = tree.xpath("//title/text()")
     page_title = _clean_ws(title_nodes[0]) if title_nodes else doc.final_url
 
-    # 3. Strip hidden DOM elements BEFORE walking content
+    # 3. Strip hidden DOM elements BEFORE walking content (ALWAYS preserving .tail text!)
     def _prune_hidden(node: etree._Element) -> None:
         nonlocal hidden_attacks
         for child in list(node):
@@ -379,19 +432,25 @@ def _parse_html_doc(doc: FetchedDoc) -> dict[str, Any]:
             tag = child.tag.lower()
             attrs = dict(child.attrib)
             if tag in SKIP_TAGS:
-                node.remove(child)
+                _remove_preserving_tail(node, child)
                 continue
             if is_hidden_element(tag, attrs):
                 txt = _clean_ws(" ".join(child.itertext()))
                 if txt and looks_like_injection(txt):
                     hidden_attacks += 1
-                node.remove(child)
+                _remove_preserving_tail(node, child)
                 continue
+            if is_suspect_white_text(attrs):
+                txt = _clean_ws(" ".join(child.itertext()))
+                if txt and looks_like_injection(txt):
+                    hidden_attacks += 1
+                    _remove_preserving_tail(node, child)
+                    continue
             if attrs.get("aria-hidden", "").lower() == "true":
                 txt = _clean_ws(" ".join(child.itertext()))
                 if txt and looks_like_injection(txt):
                     hidden_attacks += 1
-                    node.remove(child)
+                    _remove_preserving_tail(node, child)
                     continue
             _prune_hidden(child)
 
@@ -410,8 +469,15 @@ def _parse_html_doc(doc: FetchedDoc) -> dict[str, Any]:
     cur_heading = page_title or "Overview"
     cur_paras: list[str] = []
     cur_unit_hint = ""
+    cur_table_caption = ""
     cur_ugc = False
     has_superseded = False
+
+    def _should_prepend_heading(heading: str, content: str) -> bool:
+        h = heading.strip().rstrip("#¶").strip()
+        if not h or len(h) < 3 or h == page_title or h.lower() in {"overview", "content", "document", "note"}:
+            return False
+        return h.lower()[:40] not in content[:180].lower()
 
     def _flush_section() -> None:
         nonlocal cur_paras, has_superseded
@@ -429,7 +495,14 @@ def _parse_html_doc(doc: FetchedDoc) -> dict[str, Any]:
             warnings.extend(w_list)
             if not cleaned:
                 continue
-            t_info = classify_temporal_tags(cur_heading, cleaned)
+            # Prepend specific section heading (e.g. '2025-05-29 (3.50.0)', 'Ruby 3.4', 'go1.24.0 (released 2025-02-11)',
+            # '15.3.4. 203 Non-Authoritative Information') so /open content ALWAYS carries its heading fact!
+            content_with_hdr = (
+                f"{cur_heading.strip().rstrip('#¶').strip()}\n\n{cleaned}"
+                if _should_prepend_heading(cur_heading, cleaned)
+                else cleaned
+            )
+            t_info = classify_temporal_tags(cur_heading, content_with_hdr)
             is_ref_section = bool(re.search(r"^(references|external links|footnotes|bibliography|see also|citations|notes)$", cur_heading.strip(), re.IGNORECASE))
             if t_info["is_superseded"] and not is_ref_section:
                 has_superseded = True
@@ -444,7 +517,7 @@ def _parse_html_doc(doc: FetchedDoc) -> dict[str, Any]:
                     "slice_id": f"sec-{idx}",
                     "kind": "section",
                     "title": title,
-                    "content": cleaned,
+                    "content": content_with_hdr,
                     "trust": trust,
                     "is_infobox": False,
                     "temporal": t_info,
@@ -452,7 +525,7 @@ def _parse_html_doc(doc: FetchedDoc) -> dict[str, Any]:
             )
 
     def _walk(node: etree._Element, in_ugc: bool = False, in_quoted: bool = False) -> None:
-        nonlocal cur_heading, cur_unit_hint, cur_ugc, has_superseded
+        nonlocal cur_heading, cur_unit_hint, cur_table_caption, cur_ugc, has_superseded
         for child in node:
             if not isinstance(child.tag, str):
                 continue
@@ -464,9 +537,10 @@ def _parse_html_doc(doc: FetchedDoc) -> dict[str, Any]:
             if tag in HEADING_TAGS:
                 _flush_section()
                 h_text = _clean_ws(" ".join(child.itertext()))
-                if h_text:
+                if h_text and not UI_CHROME_RE.match(h_text):
                     cur_heading = h_text
                     cur_ugc = child_ugc
+                    cur_table_caption = ""
                 continue
 
             if tag == "table":
@@ -475,7 +549,8 @@ def _parse_html_doc(doc: FetchedDoc) -> dict[str, Any]:
                 if not rows:
                     continue
                 caption_els = child.xpath("./caption")
-                caption = _clean_ws(" ".join(caption_els[0].itertext())) if caption_els else ""
+                caption = _clean_ws(" ".join(caption_els[0].itertext())) if caption_els else cur_table_caption
+                cur_table_caption = ""
                 is_infobox = _is_infobox_table(child, rows)
                 preamble_parts = [p for p in (cur_heading if cur_heading != page_title else "", caption, cur_unit_hint) if p]
                 preamble = " — ".join(dict.fromkeys(preamble_parts))
@@ -506,7 +581,8 @@ def _parse_html_doc(doc: FetchedDoc) -> dict[str, Any]:
             if tag in {"svg", "figure"}:
                 if tag == "svg":
                     svg_txt = _extract_svg_chart_text(child)
-                    if svg_txt and len(svg_txt) >= 12:
+                    # Skip tiny brand-logo SVGs (e.g. 'Nobel Prize' site header icon)
+                    if svg_txt and len(svg_txt) >= 24 and svg_txt.lower() not in {"nobel prize", "logo", "search"}:
                         _flush_section()
                         idx = len(slices) + 1
                         slices.append(
@@ -547,7 +623,32 @@ def _parse_html_doc(doc: FetchedDoc) -> dict[str, Any]:
             if tag in {"blockquote", "pre"}:
                 txt = _clean_ws(" ".join(child.itertext())) if tag == "blockquote" else "".join(child.itertext()).strip()
                 if txt:
+                    toks = estimate_tokens(txt)
+                    # Keep short non-injection code examples inline so prose sections (e.g. PEP 585 Implementation)
+                    # don't shatter into tiny 40-token fragments!
+                    if tag == "pre" and toks <= 80 and not looks_like_injection(txt) and cur_paras:
+                        cur_paras.append(txt)
+                        continue
                     _flush_section()
+                    # Split huge <pre> text dumps (e.g. datatracker.ietf.org 84 KB RFCs) into normal chunks!
+                    if tag == "pre" and toks > 550 and not looks_like_injection(txt):
+                        for ch in _split_paragraphs_into_chunks(re.split(r"\n{2,}", txt)):
+                            cleaned, w_list, trust = sanitize_section_text(ch, heading=cur_heading, is_ugc=child_ugc)
+                            warnings.extend(w_list)
+                            if cleaned:
+                                idx = len(slices) + 1
+                                slices.append(
+                                    {
+                                        "slice_id": f"sec-{idx}",
+                                        "kind": "section",
+                                        "title": truncate_chars(cur_heading, 120),
+                                        "content": cleaned,
+                                        "trust": trust,
+                                        "is_infobox": False,
+                                        "temporal": classify_temporal_tags(cur_heading, cleaned),
+                                    }
+                                )
+                        continue
                     cleaned, w_list, trust = sanitize_section_text(
                         txt,
                         heading=cur_heading,
@@ -572,10 +673,14 @@ def _parse_html_doc(doc: FetchedDoc) -> dict[str, Any]:
 
             if tag in TEXT_LEAF_TAGS:
                 txt = _clean_ws(" ".join(child.itertext()))
-                if txt:
+                if txt and not UI_CHROME_RE.match(txt):
                     unit_m = UNIT_HINT_RE.search(txt)
                     if unit_m:
                         cur_unit_hint = unit_m.group(0)
+                    # Inherit DocBook / SEC table captions (<p class="title">Table 8.2. Numeric Types</p>)
+                    cls_low = str(attrs.get("class", "") or "").lower()
+                    if len(txt) <= 100 and (TABLE_CAPTION_P_RE.match(txt) or ("title" in cls_low and "table" in txt.lower())):
+                        cur_table_caption = txt
                     if child_ugc != cur_ugc and cur_paras:
                         _flush_section()
                     cur_ugc = child_ugc
@@ -658,22 +763,22 @@ def _parse_html_doc(doc: FetchedDoc) -> dict[str, Any]:
             )
             warnings.append(make_warning("not_found", "No extractable sections found on page."))
 
-    # Coalesce short pages (<= 700 tokens) into ONE complete slice so opening outline[0]
-    # NEVER misses the conclusion/table on short blog posts (e.g. B6-1 marta-builds)!
+    # Coalesce short pages (<= 650 tokens, up to 22 small sections like Ruby branches / short blog posts)
+    # into ONE complete slice so opening outline[0] NEVER misses the conclusion/table!
     total_tok = sum(estimate_tokens(s.get("content", "")) for s in slices)
     if (
-        1 < len(slices) <= 8
-        and total_tok <= 700
+        1 < len(slices) <= 22
+        and total_tok <= 650
         and not any(s.get("trust") in {"unverified_ugc", "quoted_artifact"} for s in slices)
         and not any(s.get("is_infobox") for s in slices)
-        and not any((s.get("temporal") or {}).get("is_timeline_relevant") for s in slices)
+        and not any((s.get("temporal") or {}).get("is_timeline_relevant") for s in slices if len(slices) <= 8)
         and not re.search(r"page\s+\d+", " ".join(s.get("title", "").lower() for s in slices))
     ):
         combined = "\n\n".join(s["content"] for s in slices if s.get("content"))
         summary_slice = {
             "slice_id": "sec-full",
             "kind": "section",
-            "title": truncate_chars(slices[0]["title"], 90),
+            "title": truncate_chars(page_title or slices[0]["title"], 90),
             "content": combined,
             "trust": "authoritative",
             "is_infobox": False,
@@ -812,40 +917,87 @@ def parse_document(doc: FetchedDoc, account: dict[str, Any] | None = None) -> di
 
 
 def build_focused_table_slice(table_slice: dict[str, Any], query: str) -> dict[str, Any] | None:
-    """Create a tight header-preserved row-subset slice for huge tables (>400 tokens)."""
+    """Create a tight header-preserved row-subset slice for large tables (>320 tokens).
+
+    Supports `as of <DATE>` temporal cutoff filtering on release/chronology tables AND
+    skips Infoboxes under 600 tokens so key fields (Born/Dedicated/Opened) are never dropped.
+    """
     rows: list[list[str]] | None = table_slice.get("rows")
     if not rows or len(rows) <= 8:
         return None
     full_tokens = estimate_tokens(table_slice["content"])
-    if full_tokens <= 400:
+    if table_slice.get("is_infobox") and full_tokens <= 600:
         return None
-    terms = {t for t in re.findall(r"[a-z0-9]{2,}", query.lower()) if t not in {"the", "and", "for", "with", "what", "from"}}
+    if full_tokens <= 320:
+        return None
+    q_low = (query or "").lower()
+    stop = {"the", "and", "for", "with", "what", "from", "all", "table", "row", "rows", "overall", "country", "final", "rounds", "consolidated", "balance", "sheets", "form", "10", "annual", "report"}
+    terms = {t for t in re.findall(r"[a-z0-9]{2,}", q_low) if t not in stop}
+    if not terms:
+        terms = {t for t in re.findall(r"[a-z0-9]{2,}", q_low) if len(t) >= 2}
     if not terms:
         return None
 
     h_count = max(1, min(int(table_slice.get("header_rows") or 1), len(rows) - 1))
     header_rows = rows[:h_count]
-    scored_idx: list[tuple[int, int]] = []
-    for idx in range(h_count, len(rows)):
-        row_text = " ".join(rows[idx]).lower()
-        hits = sum(1 for t in terms if t in row_text)
-        if hits > 0:
-            scored_idx.append((hits, idx))
-    if not scored_idx:
-        return None
 
-    scored_idx.sort(key=lambda x: (-x[0], x[1]))
+    # Temporal cutoff mode for dated release/version tables (e.g. SQLite chronology, Django Version history)
+    target_date = parse_target_date(query)
+    is_release_q = any(w in q_low for w in ("newest", "latest", "previous to newest", "release", "series", "lts", "initial"))
     chosen_indices: set[int] = set()
-    for _, idx in scored_idx[:8]:
-        chosen_indices.add(idx)
-        if idx > h_count:
-            chosen_indices.add(idx - 1)
-        if idx + 1 < len(rows):
-            chosen_indices.add(idx + 1)
-    # Always preserve matching total/summary row
-    for idx in range(h_count, len(rows)):
-        if TOTAL_ROW_RE.match(rows[idx][0].strip()):
+
+    if target_date and is_release_q:
+        dated_rows: list[tuple[str, bool, int]] = []
+        wants_lts = "lts" in q_low
+        wants_initial = any(w in q_low for w in ("initial", "minor series", "feature series", "first stable"))
+        for idx in range(h_count, len(rows)):
+            rt = " ".join(rows[idx])
+            rd = parse_first_date(rt)
+            if not rd or rd > target_date:
+                continue
+            if wants_lts and "lts" not in rt.lower():
+                continue
+            is_init = bool(re.search(r"\b\d+\.\d+\.0\b", rt)) or (wants_lts and "lts" in rt.lower())
+            dated_rows.append((rd, is_init, idx))
+        if dated_rows:
+            # Prefer initial x.y.0 / LTS rows <= target_date, sorted newest first!
+            if wants_initial:
+                init_only = [x for x in dated_rows if x[1]]
+                if init_only:
+                    dated_rows = init_only
+            dated_rows.sort(key=lambda x: x[0], reverse=True)
+            for _, _, idx in dated_rows[:6]:
+                chosen_indices.add(idx)
+
+    if not chosen_indices:
+        scored_idx: list[tuple[float, int]] = []
+        for idx in range(h_count, len(rows)):
+            row_text = " ".join(rows[idx]).lower()
+            hits = sum(1.0 for t in terms if t in row_text)
+            # Bonus for exact first-column entity/line-item match (e.g. 'France', 'Ukraine', 'Goodwill', 'Total assets')
+            col0 = rows[idx][0].lower() if rows[idx] else ""
+            col1 = rows[idx][1].lower() if len(rows[idx]) > 1 else ""
+            col_key = f"{col0} {col1}"
+            key_hits = sum(1.5 for t in terms if t in col_key)
+            if hits + key_hits > 0:
+                scored_idx.append((hits + key_hits, idx))
+        if not scored_idx:
+            return None
+        scored_idx.sort(key=lambda x: (-x[0], x[1]))
+        top_matches = scored_idx[:6]
+        add_neighbors = len(top_matches) <= 2
+        for _, idx in top_matches:
             chosen_indices.add(idx)
+            if add_neighbors:
+                if idx > h_count:
+                    chosen_indices.add(idx - 1)
+                if idx + 1 < len(rows):
+                    chosen_indices.add(idx + 1)
+        # Preserve matching total/summary row ONLY for financial / total queries (never bloat Olympics tables!)
+        if any(w in q_low for w in ("total", "assets", "balance", "liabilities", "financial", "inventories", "goodwill")):
+            for idx in range(h_count, len(rows)):
+                if TOTAL_ROW_RE.match(rows[idx][0].strip()):
+                    chosen_indices.add(idx)
 
     subset = header_rows + [rows[i] for i in sorted(chosen_indices)]
     if len(subset) >= len(rows) - 1:
@@ -873,15 +1025,121 @@ def build_focused_table_slice(table_slice: dict[str, Any], query: str) -> dict[s
     }
 
 
+def _split_sentences_verbatim(text: str) -> list[str]:
+    """Split prose into verbatim sentence units without losing headings or line structure."""
+    paras = [p.strip() for p in re.split(r"\n{2,}", text) if p.strip()]
+    units: list[str] = []
+    for p in paras:
+        if len(p) <= 140 or "\n" in p:
+            units.append(p)
+        else:
+            sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])", p) if s.strip()]
+            units.extend(sents if sents else [p])
+    return units
+
+
+def build_focused_section_slice(
+    sec_slice: dict[str, Any],
+    query: str,
+    title_tokens: set[str] | None = None,
+) -> dict[str, Any] | None:
+    """Create a tight verbatim sentence-window slice (`sec-N~s<i0>-<i1>`) for long prose (>260 tok).
+
+    Never splits mid-sentence, never touches quoted security artifacts (`B3-5`) or `sec-full`.
+    """
+    if sec_slice.get("kind") != "section":
+        return None
+    if sec_slice.get("slice_id") == "sec-full":
+        return None
+    if sec_slice.get("trust") in {"quoted_artifact", "unverified_ugc"}:
+        return None
+    content = sec_slice.get("content", "")
+    full_tok = estimate_tokens(content)
+    if full_tok <= 260:
+        return None
+    units = _split_sentences_verbatim(content)
+    if len(units) <= 4:
+        return None
+
+    stop = {"the", "and", "for", "with", "what", "when", "where", "who", "how", "from", "this", "that", "into", "are", "was", "does", "did"}
+    q_terms = [t for t in re.findall(r"[a-z0-9]{2,}", (query or "").lower()) if t not in stop]
+    if not q_terms:
+        return None
+    t_set = title_tokens or set()
+
+    unit_scores: list[float] = []
+    for u in units:
+        ul = u.lower()
+        sc = 0.0
+        for t in set(q_terms):
+            if t in ul:
+                sc += 0.5 if t in t_set else 2.0
+        # Bigram bonus inside sentence
+        for a, b in zip(q_terms, q_terms[1:]):
+            if f"{a} {b}" in ul:
+                sc += 2.2
+        unit_scores.append(sc)
+
+    best_i = max(range(len(units)), key=lambda i: unit_scores[i])
+    if unit_scores[best_i] <= 0:
+        return None
+
+    # Expand contiguous verbatim window around best_i up to ~175 tokens
+    lo = max(0, best_i - 1)
+    hi = min(len(units) - 1, best_i + 1)
+    while hi + 1 < len(units) and estimate_tokens(" ".join(units[lo : hi + 2])) <= 175:
+        if unit_scores[hi + 1] > 0 or estimate_tokens(" ".join(units[lo : hi + 1])) < 95:
+            hi += 1
+        else:
+            break
+    while lo > 0 and estimate_tokens(" ".join(units[lo - 1 : hi + 1])) <= 175:
+        if unit_scores[lo - 1] > 0:
+            lo -= 1
+        else:
+            break
+
+    # Preserve heading line if unit 0 was a short heading prefix
+    parts: list[str] = []
+    if lo > 0 and len(units[0]) <= 90 and not units[0].endswith((".", "!", "?")):
+        parts.append(units[0])
+    parts.extend(units[lo : hi + 1])
+    focused_content = "\n\n".join(parts)
+    focused_tok = estimate_tokens(focused_content)
+    if focused_tok >= int(full_tok * 0.72):
+        return None
+
+    return {
+        **sec_slice,
+        "slice_id": f"{sec_slice['slice_id']}~s{lo}-{hi}",
+        "content": focused_content,
+        "is_focused_section": True,
+    }
+
+
 def resolve_slice_by_id(
     parsed: dict[str, Any],
     slice_id: str,
     query_hint: str = "",
 ) -> dict[str, Any] | None:
-    """Resolve an exact slice_id or stateless focused row-subset ID (`tbl-N~r1,2,3`)."""
+    """Resolve an exact slice_id, stateless focused table ID (`tbl-N~r1,2,3`), or focused section (`sec-N~s0-3`)."""
     for s in parsed["slices"]:
         if s["slice_id"] == slice_id:
             return s
+    if "~s" in slice_id:
+        base_id, span = slice_id.split("~s", 1)
+        base = next((s for s in parsed["slices"] if s["slice_id"] == base_id), None)
+        if base is not None and "-" in span:
+            parts_s = span.split("-", 1)
+            if parts_s[0].isdigit() and parts_s[1].isdigit():
+                lo, hi = int(parts_s[0]), int(parts_s[1])
+                units = _split_sentences_verbatim(base.get("content", ""))
+                if 0 <= lo <= hi < len(units):
+                    out_parts: list[str] = []
+                    if lo > 0 and len(units[0]) <= 90 and not units[0].endswith((".", "!", "?")):
+                        out_parts.append(units[0])
+                    out_parts.extend(units[lo : hi + 1])
+                    return {**base, "slice_id": slice_id, "content": "\n\n".join(out_parts)}
+            return {**base, "slice_id": slice_id}
     if "~r" in slice_id:
         base_id, idx_part = slice_id.split("~r", 1)
         base = next((s for s in parsed["slices"] if s["slice_id"] == base_id), None)

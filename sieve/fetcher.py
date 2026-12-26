@@ -42,10 +42,25 @@ JS_SHELL_RE = re.compile(
     r"loading\.\.\.|please\s+wait\s+while\s+we\s+load)",
     re.IGNORECASE,
 )
+WAF_BLOCK_RE = re.compile(
+    r"(generated\s+by\s+cloudfront|the\s+request\s+could\s+not\s+be\s+satisfied|"
+    r"attention\s+required!\s*\|\s*cloudflare|just\s+a\s+moment\.\.\.|"
+    r"checking\s+your\s+browser|access\s+denied|request\s+blocked|"
+    r"incapsula\s+incident|akamai\s+reference|error\s+1020|bot\s+protection)",
+    re.IGNORECASE,
+)
 EMBEDDED_JSON_RE = re.compile(
     r'<script[^>]+(?:id="__NEXT_DATA__"|type="application/json"|id="__INITIAL_STATE__")[^>]*>(.*?)</script>',
     re.IGNORECASE | re.DOTALL,
 )
+
+
+def _is_waf_block_page(status_code: int, vis_text: str) -> bool:
+    if status_code in {202, 403, 429, 502, 503}:
+        return True
+    if len(vis_text) < 1200 and WAF_BLOCK_RE.search(vis_text):
+        return True
+    return False
 
 
 def _decode_bytes(raw: bytes, content_type: str) -> str:
@@ -425,8 +440,9 @@ def fetch_document(
     except Exception as exc:  # noqa: BLE001
         t1_failed_exc = exc
 
-    # Tier 2.5: Public WAF/403/timeout fallback via You.com Extract API (never for private/authed URLs!)
-    if (t1_failed_exc is not None or status_code in {403, 429, 502, 503} or (wall_hit and not is_authed)):
+    # Tier 2.5: Public WAF/403/CloudFront-block/timeout fallback via You.com Extract API (never for private/authed URLs!)
+    waf_blocked = _is_waf_block_page(status_code, vis_quick) if not t1_failed_exc else False
+    if (t1_failed_exc is not None or waf_blocked or (wall_hit and not is_authed)):
         if not is_authed and not is_benchmark_private_host(url):
             rem_ext = budget_s - (time.monotonic() - start)
             if rem_ext >= 2.5:

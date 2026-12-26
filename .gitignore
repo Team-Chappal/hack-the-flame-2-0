@@ -6,7 +6,7 @@ tracks/
 .env.*
 !.env.example
 *.key
-run-secrets.*
+run-secrets*
 
 # Python
 .venv/
