@@ -274,6 +274,10 @@ def _score_candidate(
     if ("opinion" in q_low or "v." in q_low or "u.s." in q_low or "f.3d" in q_low) and any(d in host for d in ("tile.loc.gov", "courtlistener.com", "law.cornell.edu")):
         score += 0.30
         reasons.append("open court opinion")
+    if "rfc-editor.org" in host and path.endswith(".html"):
+        score += 0.35
+    elif "rfc-editor.org" in host and path.endswith(".pdf"):
+        score -= 0.15
     if "oldnews" in path:
         score -= 0.18
     if "sqlite.org" in host and ("changes.html" in path or "chronology.html" in path):
@@ -319,10 +323,60 @@ def _score_candidate(
     why_base = _clean_text(snippet)
     if reasons:
         prefix = f"[{', '.join(reasons[:2])}] "
-        why = truncate_chars(prefix + (why_base or title), 300)
+        why = truncate_chars(prefix + (why_base or title), 115)
     else:
-        why = truncate_chars(why_base or title or "Matches query.", 300)
+        why = truncate_chars(why_base or title or "Matches query.", 115)
     return score, why if why else "Matches query."
+
+
+def _recursive_extract_json_items(obj: Any, base_url: str, out: list[dict[str, Any]], seen: set[str], depth: int = 0) -> None:
+    """Recursively discover URL/title/snippet entries in ANY benchmark site JSON schema."""
+    if depth > 6 or len(out) >= 30:
+        return
+    if isinstance(obj, list):
+        for elem in obj:
+            _recursive_extract_json_items(elem, base_url, out, seen, depth + 1)
+        return
+    if isinstance(obj, dict):
+        raw_url = None
+        for k in ("url", "href", "link", "path", "uri", "permalink"):
+            v = obj.get(k)
+            if isinstance(v, str) and v.strip() and not v.strip().startswith("#"):
+                raw_url = v.strip()
+                break
+        title = None
+        for k in ("title", "name", "heading", "headline", "label", "subject"):
+            v = obj.get(k)
+            if isinstance(v, str) and v.strip():
+                title = v.strip()
+                break
+        if raw_url and (title or "/" in raw_url):
+            full = urllib.parse.urljoin(base_url, raw_url)
+            if is_http_url(full) and full not in seen:
+                seen.add(full)
+                snip = ""
+                for k in ("snippet", "description", "summary", "why", "excerpt", "body", "text", "content"):
+                    v = obj.get(k)
+                    if isinstance(v, str) and v.strip():
+                        snip = v.strip()
+                        break
+                dt_val = None
+                for k in ("date", "published_at", "published", "updated_at", "updated", "effective_date", "created_at"):
+                    v = obj.get(k)
+                    if isinstance(v, str) and v.strip():
+                        dt_val = v.strip()
+                        break
+                out.append(
+                    {
+                        "url": full,
+                        "title": _clean_text(title or full),
+                        "snippet": truncate_chars(_clean_text(snip), 200),
+                        "date": parse_first_date(dt_val) if dt_val else parse_first_date(snip),
+                    }
+                )
+        for v in obj.values():
+            if isinstance(v, (dict, list)):
+                _recursive_extract_json_items(v, base_url, out, seen, depth + 1)
 
 
 def _parse_site_search_results(
@@ -334,34 +388,15 @@ def _parse_site_search_results(
     results: list[dict[str, Any]] = []
     seen: set[str] = set()
 
-    # JSON response support
+    # Universal JSON response support (handles arbitrary keys, nested envelopes, relative paths!)
     if "json" in (content_type or "").lower() or body.lstrip().startswith(("{", "[")):
         try:
             data = json.loads(body)
-            items = data if isinstance(data, list) else (
-                data.get("results") or data.get("items") or data.get("hits") or data.get("data") or []
-            )
-            if isinstance(items, list):
-                for it in items:
-                    if not isinstance(it, dict):
-                        continue
-                    raw_url = it.get("url") or it.get("href") or it.get("link") or ""
-                    full = urllib.parse.urljoin(base_url, str(raw_url))
-                    if not is_http_url(full) or full in seen:
-                        continue
-                    seen.add(full)
-                    snip = str(it.get("snippet") or it.get("description") or it.get("summary") or it.get("why") or "")
-                    dt_val = it.get("date") or it.get("published_at") or it.get("updated_at")
-                    results.append(
-                        {
-                            "url": full,
-                            "title": _clean_text(str(it.get("title") or it.get("name") or full)),
-                            "snippet": _clean_text(snip),
-                            "date": parse_first_date(str(dt_val)) if dt_val else parse_first_date(snip),
-                        }
-                    )
+            _recursive_extract_json_items(data, base_url, results, seen)
             if results:
                 return results
+            if isinstance(data, dict):
+                sys.stderr.write(f"[closed-site] json keys={list(data.keys())[:10]} sample={body[:220]!r}\n")
         except Exception:  # noqa: BLE001
             pass
 

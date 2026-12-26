@@ -122,7 +122,8 @@ def _expand_html_table(table: etree._Element) -> tuple[list[list[str]], int]:
                 colspan = 1
             for dr in range(rowspan):
                 for dc in range(colspan):
-                    grid[(r_idx + dr, c_idx + dc)] = text if (dr == 0 and dc == 0) else (text if dr == 0 else "")
+                    # NEVER duplicate text horizontally across colspan cells (cuts SEC 10-K bloat 3x!)
+                    grid[(r_idx + dr, c_idx + dc)] = text if (dr == 0 and dc == 0) else ""
             c_idx += colspan
             if c_idx > max_col:
                 max_col = c_idx
@@ -145,18 +146,41 @@ def _expand_html_table(table: etree._Element) -> tuple[list[list[str]], int]:
     return clean_rows, header_count
 
 
+def _clean_table_row(row: list[str]) -> list[str]:
+    """Merge standalone currency symbol cells ('$' | '59,268') -> '$59,268' cleanly."""
+    out: list[str] = []
+    i = 0
+    while i < len(row):
+        cell = row[i].strip()
+        if cell in {"$", "€", "£"} and i + 1 < len(row) and row[i + 1].strip():
+            out.append(f"{cell}{row[i + 1].strip()}")
+            i += 2
+            continue
+        out.append(cell)
+        i += 1
+    return out
+
+
 def _format_markdown_table(rows: list[list[str]], preamble: str = "", header_rows: int = 1) -> str:
     if not rows:
         return ""
+    cleaned = [_clean_table_row(r) for r in rows]
+    max_cols = max(len(r) for r in cleaned)
+    # Pad ragged rows after currency merge and drop columns that are completely empty
+    padded = [r + [""] * (max_cols - len(r)) for r in cleaned]
+    keep = [c for c in range(max_cols) if any(r[c] for r in padded)]
+    if not keep:
+        return ""
+    final = [[r[c] for c in keep] for r in padded]
     lines: list[str] = []
     if preamble:
         lines.append(preamble)
-    h_count = max(1, min(header_rows, len(rows)))
-    for hr in rows[:h_count]:
+    h_count = max(1, min(header_rows, len(final)))
+    for hr in final[:h_count]:
         lines.append("| " + " | ".join(hr) + " |")
-    if len(rows) > h_count:
-        lines.append("| " + " | ".join("---" for _ in rows[0]) + " |")
-        for row in rows[h_count:]:
+    if len(final) > h_count:
+        lines.append("| " + " | ".join("---" for _ in final[0]) + " |")
+        for row in final[h_count:]:
             lines.append("| " + " | ".join(row) + " |")
     return "\n".join(lines)
 

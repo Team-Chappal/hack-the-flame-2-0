@@ -111,9 +111,9 @@ def rank_slices_for_query(
             score -= 1.2  # Prefer focused row subset over massive raw dump
 
         if c.get("is_infobox") and mh_intent:
-            score += 3.5
+            score += 6.5
         elif c.get("is_infobox"):
-            score += 1.2
+            score += 1.5
 
         t_info = c.get("temporal") or {}
         if timeline_intent and t_info.get("is_timeline_relevant"):
