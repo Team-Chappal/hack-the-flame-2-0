@@ -1,0 +1,12 @@
+https://s203.q4cdn.com/326826266/files/doc_financials/2023/q4/q423-10k.pdf
+ReferenceError: Cannot access 'title' before initialization
+    at push (file:///C:/Users/13725/Desktop/hack%20on%20flames/chappal-engine/src/parse.mjs:200:65)
+    at file:///C:/Users/13725/Desktop/hack%20on%20flames/chappal-engine/src/parse.mjs:202:68
+    at Array.forEach (<anonymous>)
+    at parsePdfBuffer (file:///C:/Users/13725/Desktop/hack%20on%20flames/chappal-engine/src/parse.mjs:194:13)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async parseDocument (file:///C:/Users/13725/Desktop/hack%20on%20flames/chappal-engine/src/parse.mjs:214:64)
+    at async fetchOne (file:///C:/Users/13725/Desktop/hack%20on%20flames/chappal-engine/scripts/build-corpus.mjs:35:19)
+    at async worker (file:///C:/Users/13725/Desktop/hack%20on%20flames/chappal-engine/scripts/build-corpus.mjs:57:5)
+    at async Promise.all (index 2)
+    at async file:///C:/Users/13725/Desktop/hack%20on%20flames/chappal-engine/scripts/build-corpus.mjs:60:1

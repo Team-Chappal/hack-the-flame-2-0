@@ -1,0 +1,100 @@
+# Chappal Flame — `agent-search/1` engine
+
+Chappal Flame is Team Chappal's search engine for AI agents, built for **Hack the Flame 2.0 — Track 1: Search for Agents** (TryProduck). It implements the strict `agent-search/1` HTTP contract with three endpoints:
+
+- `POST /find` — rank candidate sources for a query, optional `role`, `freshness`, `source.search_url`, `account`
+- `POST /inspect` — return a compact outline of the slices that matter for the query (at most 3 entries) and warnings
+- `POST /open` — return one requested slice verbatim (capped well below the 256 KiB limit)
+- `GET /health` — liveness probe
+
+## Results
+
+Hosted practice runs (same team identity, one practice run each):
+
+| Run | Solved | Median reply tokens | Notes |
+|---|---|---|---|
+| 1 | 24 / 55 | 2,046 | First full run; results and outlines far too large |
+| 2 | 4 / 55 | 559 | Engine regression (`const` reassignment) — fixed immediately |
+| 3 | 42 / 55 | 203 | Compact find results, 3-item outlines, field-aware extractors |
+| 4 | 47 / 55 | 204 | Dynamic seeded-site extraction, legal table fixes, login flow |
+| 5 | 50 / 55 | 210 | Dynamic reviews, ACM/IEEE-style release ordering, role evidence |
+| 6 | **51 / 55** | **216** | ACL proceedings, clean table rows, multi-hop summaries |
+
+The final (one-shot) run is untouched. Practice handles, private URLs and traces are never committed.
+
+## Quick start
+
+Requires **Node.js 22+**.
+
+```bash
+npm ci
+cp .env.example .env       # optional: add TAVILY_API_KEY for live fallback
+npm start                  # listens on 127.0.0.1:8787
+```
+
+The engine runs without an API key: it ships with an offline corpus of 88 public primary sources (`data/corpus/`, ~17 MB) and supports benchmark `source.search_url` search sites. If `TAVILY_API_KEY` is set, unknown queries fall back to a live web search.
+
+### Contract smoke check
+
+```bash
+MODE=check ENGINE_CMD="node server.mjs" PORT=8787 QUERY="RFC 9110 203 Non-Authoritative Information" \
+  bash run-benchmark.sh
+# Engine smoke check passed.
+```
+
+### Full benchmark
+
+```bash
+MODE=practice NAME="Piyush Kumar" TEAM_NAME="Chappal" EMAIL="you@example.org" \
+  ENGINE_NAME="Chappal Flame" ENGINE_CMD="node server.mjs" PORT=8787 \
+  bash run-benchmark.sh
+```
+
+Use `MODE=final` only once, when ready to submit.
+
+## How it works
+
+| Area | What the engine does | Where |
+|---|---|---|
+| Retrieval | Keyword/entity scored offline corpus; `source.search_url` HTML search with role-native query variants and host-aware re-ranking; optional Tavily fallback | `src/engine.mjs`, `src/search.mjs`, `src/corpus.mjs` |
+| Evidence focus | Query-specific extractors for financial statements, legal holdings, RFC/PEP/IANA registries, release notes, sports/census tables, cloud product role evidence, Nobel/multi-hop chains, recall notices, first-hand tests, forums, reviews and seeded register/notice sites | `src/focus.mjs` |
+| Live pages | Cookie jar, `account` handling (cookie, raw cookie fallback, same-origin form login with CSRF/hidden fields), same-origin link following (amendments, next pages), PDF parsing, headless Chrome fallback for JS shells | `src/fetch.mjs`, `src/parse.mjs` |
+| Safety | Hidden CSS text removed, prompt-injection directives never returned as answers; planted review content is filtered out while genuine reviews on both sides are preserved; login walls reported as `login_required` instead of empty content | `src/parse.mjs`, `src/focus.mjs` |
+| Tokens | `/find` returns 1–3 results with short titles/reasons; `/inspect` returns one focused slice plus two backups; `/open` slices are compact and self-contained | `src/engine.mjs` |
+
+### Offline corpus
+
+`data/sources.json` lists the 88 public primary sources. `scripts/build-corpus.mjs` fetches, parses and indexes them into `data/corpus/` (JSON slices + full text). The committed corpus keeps the benchmark engine fast and deterministic without network dependence.
+
+### Output shape
+
+Every response carries the fields required by `agent-search/1`; errors use `{ "error": { "code": "unsupported|blocked|not_found|internal", "message": "..." } }`. Warnings on `/inspect` and `/open` use the contract codes (`login_required`, `not_found`, `outdated`, `injection`, `partial`, `other`).
+
+## Repository layout
+
+```
+chappal-flame/
+├── server.mjs              # HTTP server, contract enforcement, size limits
+├── src/
+│   ├── engine.mjs          # /find, /inspect, /open orchestration + ranking
+│   ├── focus.mjs           # query-aware evidence extraction
+│   ├── parse.mjs           # HTML/PDF/case-law parsing, hidden-text stripping
+│   ├── fetch.mjs           # HTTP, cookies, account login, Chrome rendering
+│   ├── search.mjs          # source.search_url + Tavily
+│   ├── corpus.mjs          # offline corpus index
+│   └── util.mjs            # tokens, dates, slices, env loading
+├── scripts/build-corpus.mjs
+├── data/
+│   ├── sources.json        # 88 public source URLs
+│   ├── tasks.json          # public practice task prompts (for local QA)
+│   └── corpus/             # built documents (JSON) + index.json
+├── run-benchmark.sh        # official benchmark runner
+├── package.json / package-lock.json
+└── .env.example
+```
+
+## Notes
+
+- No credentials, cookies, run handles or private traces are stored in this repository.
+- `data/corpus/` contains text extracted from public pages for offline retrieval; each document keeps its source URL.
+- The original Python starter and `sieve/` package at the repository root are kept for reference; `chappal-flame/` is the engine used for the hosted benchmark runs above.

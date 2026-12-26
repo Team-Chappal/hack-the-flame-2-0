@@ -4,6 +4,16 @@ Starter repository for **Team Chappal** building a search engine for AI agents u
 
 See [`HACKATHON_GUIDE.md`](./HACKATHON_GUIDE.md) for full rules, track requirements, blocker list, practice tasks, and submission checklist.
 
+## Chappal Flame engine (hosted benchmark engine)
+
+The team's active `agent-search/1` engine is **[`chappal-flame/`](./chappal-flame/README.md)** — a Node.js 22+ ESM implementation combining an offline corpus of 88 public primary sources with live site search, session login, role-aware evidence and query-specific focus extractors.
+
+- **Latest hosted practice:** **51 / 55 solved**, median **216 reply tokens** (27 Dec 2026; see [`chappal-flame/README.md`](./chappal-flame/README.md) for the run history).
+- **Run it:** `cd chappal-flame && npm ci && npm start` (or `MODE=check ENGINE_CMD="node server.mjs" PORT=8787 bash run-benchmark.sh`).
+- **Full docs:** [`chappal-flame/README.md`](./chappal-flame/README.md).
+
+The original Python starter (`server.py`) and the `sieve/` package remain in the repository for reference and experiments.
+
 ## Engine Contract (`agent-search/1`)
 
 - `POST /find` — Discover and rank candidate sources (`results[]`, ≤10, 64 KiB cap)

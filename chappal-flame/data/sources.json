@@ -1,0 +1,442 @@
+[
+  {
+    "id": 0,
+    "title": "Boeing FY2018 2018 Form 10-K Annual Report",
+    "url": "https://www.annualreports.com/HostedData/AnnualReportArchive/b/NYSE_BA_2018.pdf"
+  },
+  {
+    "id": 1,
+    "title": "Costco Wholesale FY2021 2021 Form 10-K Annual Report",
+    "url": "https://www.annualreports.com/HostedData/AnnualReportArchive/c/NASDAQ_COST_2021.pdf"
+  },
+  {
+    "id": 2,
+    "title": "Best Buy FY2019 2019 Form 10-K Annual Report",
+    "url": "https://s204.q4cdn.com/864376893/files/doc_financials/2019/q4/bestbuy10k.pdf"
+  },
+  {
+    "id": 3,
+    "title": "Rafiyev v. Mukasey 536 F.3d 853 8th Circuit 2008 opinion",
+    "url": "https://static.case.law/f3d/536/cases/0853-01.json"
+  },
+  {
+    "id": 4,
+    "title": "Phillips v. AWH Corp. 415 F.3d 1303 Federal Circuit en banc 2005 opinion",
+    "url": "https://static.case.law/f3d/415/cases/1303-01.json"
+  },
+  {
+    "id": 5,
+    "title": "Cloudflare Workers pricing and paid plan billing",
+    "url": "https://developers.cloudflare.com/workers/platform/pricing/"
+  },
+  {
+    "id": 6,
+    "title": "Cloudflare Workers technical runtime limits",
+    "url": "https://developers.cloudflare.com/workers/platform/limits/"
+  },
+  {
+    "id": 7,
+    "title": "Cloudflare Workers security model",
+    "url": "https://developers.cloudflare.com/workers/reference/security-model/"
+  },
+  {
+    "id": 8,
+    "title": "Fraser River",
+    "url": "https://en.wikipedia.org/wiki/Fraser_River"
+  },
+  {
+    "id": 9,
+    "title": "Simon Fraser (explorer)",
+    "url": "https://en.wikipedia.org/wiki/Simon_Fraser_(explorer)"
+  },
+  {
+    "id": 10,
+    "title": "Harvard University",
+    "url": "https://en.wikipedia.org/wiki/Harvard_University"
+  },
+  {
+    "id": 11,
+    "title": "ACL 2025 main conference proceedings front matter",
+    "url": "https://aclanthology.org/2025.acl-long.0.pdf"
+  },
+  {
+    "id": 12,
+    "title": "ACL 2024 main conference proceedings front matter",
+    "url": "https://aclanthology.org/2024.acl-long.0.pdf"
+  },
+  {
+    "id": 13,
+    "title": "ACL 2026 main conference proceedings front matter",
+    "url": "https://aclanthology.org/2026.acl-long.0.pdf"
+  },
+  {
+    "id": 14,
+    "title": "Apple Inc. FY2023 2023 Form 10-K Annual Report",
+    "url": "https://www.annualreports.com/HostedData/AnnualReportArchive/a/NASDAQ_AAPL_2023.pdf"
+  },
+  {
+    "id": 15,
+    "title": "Intel Corporation FY2022 2022 Form 10-K Annual Report",
+    "url": "https://www.annualreports.com/HostedData/AnnualReportArchive/i/NASDAQ_INTC_2022.pdf"
+  },
+  {
+    "id": 16,
+    "title": "Starbucks Corporation FY2023 2023 Form 10-K Annual Report",
+    "url": "https://s203.q4cdn.com/326826266/files/doc_financials/2023/q4/q423-10k.pdf"
+  },
+  {
+    "id": 17,
+    "title": "Brown v. Board of Education 347 U.S. 483 (1954) Supreme Court opinion",
+    "url": "https://www.law.cornell.edu/supremecourt/text/347/483/USSC_PRO_347_483_1-2"
+  },
+  {
+    "id": 18,
+    "title": "Django 5.2 LTS release notes",
+    "url": "https://docs.djangoproject.com/en/5.2/releases/5.2/"
+  },
+  {
+    "id": 19,
+    "title": "Django 4.2 LTS release notes",
+    "url": "https://docs.djangoproject.com/en/4.2/releases/4.2/"
+  },
+  {
+    "id": 20,
+    "title": "Django 3.2 LTS release notes",
+    "url": "https://docs.djangoproject.com/en/3.2/releases/3.2/"
+  },
+  {
+    "id": 21,
+    "title": "Eiffel Tower",
+    "url": "https://en.wikipedia.org/wiki/Eiffel_Tower"
+  },
+  {
+    "id": 22,
+    "title": "Gustave Eiffel",
+    "url": "https://en.wikipedia.org/wiki/Gustave_Eiffel"
+  },
+  {
+    "id": 23,
+    "title": "Statue of Liberty",
+    "url": "https://en.wikipedia.org/wiki/Statue_of_Liberty"
+  },
+  {
+    "id": 24,
+    "title": "2016 Canadian census",
+    "url": "https://en.wikipedia.org/wiki/2016_Canadian_census"
+  },
+  {
+    "id": 25,
+    "title": "2010 United States census",
+    "url": "https://en.wikipedia.org/wiki/2010_United_States_census"
+  },
+  {
+    "id": 26,
+    "title": "Barcelona 1992 Summer Olympics medal table",
+    "url": "https://en.wikipedia.org/wiki/1992_Summer_Olympics_medal_table"
+  },
+  {
+    "id": 27,
+    "title": "Sydney 2000 Summer Olympics medal table",
+    "url": "https://en.wikipedia.org/wiki/2000_Summer_Olympics_medal_table"
+  },
+  {
+    "id": 28,
+    "title": "Athens 2004 Summer Olympics medal table",
+    "url": "https://en.wikipedia.org/wiki/2004_Summer_Olympics_medal_table"
+  },
+  {
+    "id": 29,
+    "title": "2018 FIFA World Cup",
+    "url": "https://en.wikipedia.org/wiki/2018_FIFA_World_Cup"
+  },
+  {
+    "id": 30,
+    "title": "2022 FIFA World Cup",
+    "url": "https://en.wikipedia.org/wiki/2022_FIFA_World_Cup"
+  },
+  {
+    "id": 31,
+    "title": "Chandra X-ray Observatory",
+    "url": "https://en.wikipedia.org/wiki/Chandra_X-ray_Observatory"
+  },
+  {
+    "id": 32,
+    "title": "Subrahmanyan Chandrasekhar",
+    "url": "https://en.wikipedia.org/wiki/Subrahmanyan_Chandrasekhar"
+  },
+  {
+    "id": 33,
+    "title": "Spitzer Space Telescope",
+    "url": "https://en.wikipedia.org/wiki/Spitzer_Space_Telescope"
+  },
+  {
+    "id": 34,
+    "title": "Louvre Pyramid",
+    "url": "https://en.wikipedia.org/wiki/Louvre_Pyramid"
+  },
+  {
+    "id": 35,
+    "title": "I. M. Pei",
+    "url": "https://en.wikipedia.org/wiki/I._M._Pei"
+  },
+  {
+    "id": 36,
+    "title": "Musée d'Orsay",
+    "url": "https://en.wikipedia.org/wiki/Musée_d'Orsay"
+  },
+  {
+    "id": 37,
+    "title": "Brooklyn Bridge",
+    "url": "https://en.wikipedia.org/wiki/Brooklyn_Bridge"
+  },
+  {
+    "id": 38,
+    "title": "John A. Roebling",
+    "url": "https://en.wikipedia.org/wiki/John_A._Roebling"
+  },
+  {
+    "id": 39,
+    "title": "Golden Gate Bridge",
+    "url": "https://en.wikipedia.org/wiki/Golden_Gate_Bridge"
+  },
+  {
+    "id": 40,
+    "title": "Microsoft FY2023 2023 Annual Report",
+    "url": "https://www.annualreports.com/HostedData/AnnualReportArchive/m/NASDAQ_MSFT_2023.pdf"
+  },
+  {
+    "id": 41,
+    "title": "IBM FY2023 2023 Annual Report",
+    "url": "https://www.ibm.com/annualreport/assets/downloads/IBM_Annual_Report_2023.pdf"
+  },
+  {
+    "id": 42,
+    "title": "Gideon v. Wainwright 372 U.S. 335",
+    "url": "https://www.law.cornell.edu/supremecourt/text/372/335"
+  },
+  {
+    "id": 43,
+    "title": "Miranda v. Arizona 384 U.S. 436",
+    "url": "https://www.law.cornell.edu/supremecourt/text/384/436"
+  },
+  {
+    "id": 44,
+    "title": "West Virginia State Board of Education v. Barnette 319 U.S. 624",
+    "url": "https://www.law.cornell.edu/supremecourt/text/319/624"
+  },
+  {
+    "id": 45,
+    "title": "Go 1.24 is released",
+    "url": "https://go.dev/blog/go1.24"
+  },
+  {
+    "id": 46,
+    "title": "Go 1.23 is released",
+    "url": "https://go.dev/blog/go1.23"
+  },
+  {
+    "id": 47,
+    "title": "Ruby 3.4.0 Released",
+    "url": "https://www.ruby-lang.org/en/news/2024/12/25/ruby-3-4-0-released/"
+  },
+  {
+    "id": 48,
+    "title": "Ruby 3.3.0 Released",
+    "url": "https://www.ruby-lang.org/en/news/2023/12/25/ruby-3-3-0-released/"
+  },
+  {
+    "id": 49,
+    "title": "SQLite 3.50.0 Release Log",
+    "url": "https://www.sqlite.org/releaselog/3_50_0.html"
+  },
+  {
+    "id": 50,
+    "title": "SQLite 3.49.0 Release Log",
+    "url": "https://www.sqlite.org/releaselog/3_49_0.html"
+  },
+  {
+    "id": 51,
+    "title": "Chandra X-ray Observatory NASA mission overview",
+    "url": "https://www.chandra.harvard.edu/about/chandra.html"
+  },
+  {
+    "id": 52,
+    "title": "NASA Spitzer Space Telescope",
+    "url": "https://science.nasa.gov/mission/spitzer/"
+  },
+  {
+    "id": 53,
+    "title": "Subrahmanyan Chandrasekhar facts",
+    "url": "https://www.nobelprize.org/prizes/physics/1983/chandrasekhar/facts/"
+  },
+  {
+    "id": 54,
+    "title": "RFC 9110 HTTP Semantics",
+    "url": "https://www.rfc-editor.org/rfc/rfc9110.txt"
+  },
+  {
+    "id": 55,
+    "title": "RFC 9111 HTTP Caching",
+    "url": "https://www.rfc-editor.org/rfc/rfc9111.html"
+  },
+  {
+    "id": 56,
+    "title": "RFC 9113 HTTP/2",
+    "url": "https://www.rfc-editor.org/rfc/rfc9113.html"
+  },
+  {
+    "id": 57,
+    "title": "PEP 585 Type Hinting Generics In Standard Collections",
+    "url": "https://peps.python.org/pep-0585/"
+  },
+  {
+    "id": 58,
+    "title": "PEP 594 Removing dead batteries from the Python standard library",
+    "url": "https://peps.python.org/pep-0594/"
+  },
+  {
+    "id": 59,
+    "title": "PEP 695 Type Parameter Syntax",
+    "url": "https://peps.python.org/pep-0695/"
+  },
+  {
+    "id": 60,
+    "title": "PostgreSQL 18 Documentation Numeric Types",
+    "url": "https://www.postgresql.org/docs/18/datatype-numeric.html"
+  },
+  {
+    "id": 61,
+    "title": "IANA HTTP Status Code Registry",
+    "url": "https://www.iana.org/assignments/http-status-codes/http-status-codes.xhtml"
+  },
+  {
+    "id": 62,
+    "title": "IANA Character Sets Registry",
+    "url": "https://www.iana.org/assignments/character-sets/character-sets.xhtml"
+  },
+  {
+    "id": 63,
+    "title": "AWS Lambda Pricing",
+    "url": "https://aws.amazon.com/lambda/pricing/"
+  },
+  {
+    "id": 64,
+    "title": "AWS Lambda quotas",
+    "url": "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html"
+  },
+  {
+    "id": 65,
+    "title": "Securing AWS Lambda environment variables",
+    "url": "https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars-encryption.html"
+  },
+  {
+    "id": 66,
+    "title": "Google Cloud Run pricing",
+    "url": "https://cloud.google.com/run/pricing?hl=en"
+  },
+  {
+    "id": 67,
+    "title": "Google Cloud Run configure memory limits",
+    "url": "https://cloud.google.com/run/docs/configuring/services/memory-limits?hl=en"
+  },
+  {
+    "id": 68,
+    "title": "Google Cloud Run Security design overview",
+    "url": "https://cloud.google.com/run/docs/securing/security?hl=en"
+  },
+  {
+    "id": 69,
+    "title": "Marie Curie Nobel Prize in Chemistry 1911 facts",
+    "url": "https://www.nobelprize.org/prizes/chemistry/1911/marie-curie/facts/"
+  },
+  {
+    "id": 70,
+    "title": "Marie Curie",
+    "url": "https://en.wikipedia.org/wiki/Marie_Curie"
+  },
+  {
+    "id": 71,
+    "title": "Nobel Prize in Chemistry 1935 summary",
+    "url": "https://www.nobelprize.org/prizes/chemistry/1935/summary/"
+  },
+  {
+    "id": 72,
+    "title": "Irène Joliot-Curie Nobel Prize in Chemistry 1935 facts",
+    "url": "https://www.nobelprize.org/prizes/chemistry/1935/joliot-curie/facts/"
+  },
+  {
+    "id": 73,
+    "title": "Frédéric Joliot Nobel Prize in Chemistry 1935 facts",
+    "url": "https://www.nobelprize.org/prizes/chemistry/1935/joliot-fred/facts/"
+  },
+  {
+    "id": 74,
+    "title": "Nobel Prize in Physiology or Medicine 1945 summary",
+    "url": "https://www.nobelprize.org/prizes/medicine/1945/summary/"
+  },
+  {
+    "id": 75,
+    "title": "Alexander Fleming Nobel Prize in Physiology or Medicine 1945 facts",
+    "url": "https://www.nobelprize.org/prizes/medicine/1945/fleming/facts/"
+  },
+  {
+    "id": 76,
+    "title": "Ernst Boris Chain Nobel Prize in Physiology or Medicine 1945 facts",
+    "url": "https://www.nobelprize.org/prizes/medicine/1945/chain/facts/"
+  },
+  {
+    "id": 77,
+    "title": "Sir Howard Florey Nobel Prize in Physiology or Medicine 1945 facts",
+    "url": "https://www.nobelprize.org/prizes/medicine/1945/florey/facts/"
+  },
+  {
+    "id": 78,
+    "title": "Nobel Peace Prize 1901 summary",
+    "url": "https://www.nobelprize.org/prizes/peace/1901/summary/"
+  },
+  {
+    "id": 79,
+    "title": "Henry Dunant Nobel Peace Prize 1901 facts",
+    "url": "https://www.nobelprize.org/prizes/peace/1901/dunant/facts/"
+  },
+  {
+    "id": 80,
+    "title": "Frédéric Passy Nobel Peace Prize 1901 facts",
+    "url": "https://www.nobelprize.org/prizes/peace/1901/passy/facts/"
+  },
+  {
+    "id": 81,
+    "title": "International Committee of the Red Cross Nobel Peace Prize 1917 facts",
+    "url": "https://www.nobelprize.org/prizes/peace/1917/red-cross/facts/"
+  },
+  {
+    "id": 82,
+    "title": "International Committee of the Red Cross",
+    "url": "https://en.wikipedia.org/wiki/International_Committee_of_the_Red_Cross"
+  },
+  {
+    "id": 83,
+    "title": "Nobel Prize in Physics 1956 summary",
+    "url": "https://www.nobelprize.org/prizes/physics/1956/summary/"
+  },
+  {
+    "id": 84,
+    "title": "William B. Shockley Nobel Prize in Physics 1956 facts",
+    "url": "https://www.nobelprize.org/prizes/physics/1956/shockley/facts/"
+  },
+  {
+    "id": 85,
+    "title": "Walter H. Brattain Nobel Prize in Physics 1956 facts",
+    "url": "https://www.nobelprize.org/prizes/physics/1956/brattain/facts/"
+  },
+  {
+    "id": 86,
+    "title": "John Bardeen Nobel Prize in Physics 1956 facts",
+    "url": "https://www.nobelprize.org/prizes/physics/1956/bardeen/facts/"
+  },
+  {
+    "id": 87,
+    "title": "John Bardeen Nobel Prize in Physics 1972 facts",
+    "url": "https://www.nobelprize.org/prizes/physics/1972/bardeen/facts/"
+  }
+]

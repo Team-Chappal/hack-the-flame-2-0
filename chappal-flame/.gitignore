@@ -1,0 +1,17 @@
+# Local secrets and run artifacts (never commit)
+.env
+.env.*
+!.env.example
+*.key
+.local/
+logs/
+*.log
+*.handle
+*.pid
+
+# Dependencies
+node_modules/
+
+# OS / editor
+.DS_Store
+Thumbs.db

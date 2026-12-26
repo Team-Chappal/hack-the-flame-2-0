@@ -1,0 +1,16 @@
+{
+  "name": "chappal-flame-agent-search",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "Chappal Flame: agent-search/1 engine for Hack the Flame 2.0 (Team Chappal)",
+  "scripts": {
+    "start": "node server.mjs",
+    "build-corpus": "node scripts/build-corpus.mjs"
+  },
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "pdf-parse": "^2.4.5",
+    "playwright-core": "^1.66.1"
+  }
+}
