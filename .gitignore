@@ -1,0 +1,30 @@
+# Downloaded hackathon PDFs (keep local, do not publish third-party decks)
+tracks/
+
+# Secrets & local run handles (NEVER commit API keys or benchmark id.key handles)
+.env
+.env.*
+!.env.example
+*.key
+run-secrets.*
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Node / JS
+node_modules/
+dist/
+
+# Local caches, logs, OS
+.produck/
+.cache/
+*.log
+.DS_Store
+Thumbs.db

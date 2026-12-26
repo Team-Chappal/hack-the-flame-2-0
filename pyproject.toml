@@ -1,0 +1,11 @@
+[project]
+name = "hack-the-flame-2-0"
+version = "0.1.0"
+description = "Search engine for AI agents implementing the agent-search/1 contract (Hack the Flame 2.0 — Track 1: Tryproduck)."
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
