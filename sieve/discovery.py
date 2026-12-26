@@ -1785,7 +1785,7 @@ def _discover_open_web(
         if role and any(k in top_p for k in ("/pricing", "/limits", "/quotas", "/memory-limits", "/security-model", "/securing/security", "security-overview-aws-lambda", "gettingstarted-limits", "configuration-envvars-encryption")):
             return out[:1]
         if not role and _is_high_confidence_single_source(out[0]["url"], query):
-            return out[:1]
+            return [{**out[0], "title": "", "why": ""}]
     return out[:2]
 
 

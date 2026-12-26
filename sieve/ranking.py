@@ -1022,16 +1022,24 @@ def rank_slices_for_query(
                 d_idxs = [ui for ui, u in enumerate(r_units) if parse_first_date(u)]
             if d_idxs:
                 lo_r = d_idxs[0]
-                hi_r = lo_r
-                sid_r = f"{r0['slice_id']}~s{lo_r}-{hi_r}"
-                txt_r = r_units[lo_r]
-                if "sqlite.org/releaselog/" in (url or "").lower():
-                    txt_r = txt_r.splitlines()[0].strip()
-                if 3 <= estimate_tokens(txt_r) < int(estimate_tokens(r0.get("content", "")) * 0.78):
-                    composite_top = {**r0, "slice_id": sid_r, "content": txt_r}
+                raw_d = r_units[lo_r]
+                dm_r = re.search(
+                    r"\b(?:\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(?:19|20)\d{2}|"
+                    r"(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+(?:19|20)\d{2}|"
+                    r"(?:19|20)\d{2}-\d{2}-\d{2})\b",
+                    r0.get("content", ""),
+                    re.IGNORECASE,
+                )
+                if dm_r:
+                    composite_top = {**r0, "slice_id": f"{r0['slice_id']}~d", "content": dm_r.group(0)}
+                elif 3 <= estimate_tokens(raw_d) < int(estimate_tokens(r0.get("content", "")) * 0.78):
+                    composite_top = {**r0, "slice_id": f"{r0['slice_id']}~s{lo_r}-{lo_r}", "content": raw_d}
             elif "sqlite.org/releaselog/" in (url or "").lower():
                 first_ln = r0.get("content", "").splitlines()[0].strip()
-                if "sqlite release" in first_ln.lower() and parse_first_date(first_ln):
+                dm_r = re.search(r"\b(?:19|20)\d{2}-\d{2}-\d{2}\b", first_ln)
+                if dm_r:
+                    composite_top = {**r0, "slice_id": f"{r0['slice_id']}~d", "content": dm_r.group(0)}
+                elif "sqlite release" in first_ln.lower() and parse_first_date(first_ln):
                     composite_top = {**r0, "slice_id": f"{r0['slice_id']}~s0-0", "content": first_ln}
 
     # On namesake/etymology queries (e.g. Chandra's sec-6), drop trailing launch/orbit paragraphs

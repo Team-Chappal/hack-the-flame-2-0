@@ -1385,6 +1385,21 @@ def resolve_slice_by_id(
                 "slice_id": slice_id,
                 "content": combined,
             }
+    if slice_id.endswith("~d"):
+        base_id = slice_id[:-2]
+        base = next((s for s in parsed["slices"] if s["slice_id"] == base_id), None)
+        if base is not None:
+            raw_c = base.get("content", "")
+            dm = re.search(
+                r"\b(?:\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(?:19|20)\d{2}|"
+                r"(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+(?:19|20)\d{2}|"
+                r"(?:19|20)\d{2}-\d{2}-\d{2})\b",
+                raw_c,
+                re.IGNORECASE,
+            )
+            if dm:
+                return {**base, "slice_id": slice_id, "content": dm.group(0)}
+            return {**base, "slice_id": slice_id}
     if slice_id.endswith("~ib"):
         base_id = slice_id[:-3]
         base = next((s for s in parsed["slices"] if s["slice_id"] == base_id), None)
