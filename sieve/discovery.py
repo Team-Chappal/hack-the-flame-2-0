@@ -460,6 +460,17 @@ def _score_candidate(
     # Biographical / Nobel precision (H-MH-*)
     if "wikipedia.org" in host and any(bad in path for bad in ("/wiki/list_of_", "/wiki/outline_of_", "/wiki/index_of_", "/wiki/history_of_", "/wiki/category:")) and any(w in q_low for w in ("nobel", "biography", "birth", "laureate", "co-laureate", "father", "mother", "daughter", "son-in-law")):
         score -= 0.90
+    if "wikipedia.org" in host and "nobel" in q_low and ("laureate" in q_low or "co-laureate" in q_low):
+        if "/wiki/university_of_" in path or "/wiki/college_of_" in path:
+            score -= 0.70
+        elif re.search(r"\b(wife of|widow of|spouse of|son of|daughter of)\b", hay) and "shared the" not in hay and "awarded the" not in hay and "won the" not in hay:
+            score -= 0.65
+        elif not any(w in hay for w in ("nobel prize", "laureate", "co-recipient")):
+            score -= 0.55
+        else:
+            score += 0.25
+            if any(w in hay for w in ("shared the", "awarded the", "won the nobel", "nobel laureate")):
+                score += 0.20
     if "nobel" in q_low:
         if "nobelprize.org" in host and "/facts/" in path:
             score += 0.85
@@ -813,29 +824,35 @@ def _discover_closed_site(
             if len(pool) >= 12:
                 break
 
-    # When role is set on a closed site, fetch top 24 candidate passages in parallel (~200ms)
-    # so word-boundary contrastive role reranking sees FULL visible text (fixes B9-1!).
+    # When role is set on a closed site, fetch top 20 candidate passages in parallel
+    # with non-blocking timeout handling so partial results are NEVER dropped (fixes B9-1!).
     if role and pool:
         def _enrich(it: dict[str, Any]) -> None:
-            if len(it.get("snippet", "")) >= 1200:
+            if len(it.get("snippet", "")) >= 1100:
                 return
             try:
-                pdoc = fetch_document(it["url"], account, allow_browser=False, use_cache=True, budget_s=3.0)
+                pdoc = fetch_document(it["url"], account, allow_browser=False, use_cache=True, budget_s=2.5)
                 if pdoc.status_code == 200 and pdoc.text:
                     vis = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", pdoc.text, flags=re.IGNORECASE | re.DOTALL)
                     vis = _clean_text(re.sub(r"<[^>]+>", " ", vis))
                     if vis:
-                        it["snippet"] = truncate_chars(vis, 2200)
+                        it["snippet"] = truncate_chars(vis, 1800)
             except Exception:  # noqa: BLE001
                 pass
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
-            futs = [ex.submit(_enrich, it) for it in pool[:24]]
-            for fut in concurrent.futures.as_completed(futs, timeout=5.0):
-                try:
-                    fut.result()
-                except Exception:  # noqa: BLE001
-                    continue
+        ex = concurrent.futures.ThreadPoolExecutor(max_workers=8)
+        try:
+            futs = [ex.submit(_enrich, it) for it in pool[:20]]
+            try:
+                for fut in concurrent.futures.as_completed(futs, timeout=4.5):
+                    try:
+                        fut.result()
+                    except Exception:  # noqa: BLE001
+                        continue
+            except concurrent.futures.TimeoutError:
+                pass
+        finally:
+            ex.shutdown(wait=False)
 
     scored: list[tuple[float, dict[str, Any]]] = []
     for it in pool:

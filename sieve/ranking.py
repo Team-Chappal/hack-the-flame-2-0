@@ -435,33 +435,37 @@ def rank_slices_for_query(
         # Infobox & Wikipedia Lead Section boost for biographical/entity multi-hop queries
         wants_key_date = any(w in q_low for w in ("birth year", "birth date", "date of birth", "biography", "born", "opening year", "dedication year", "launch year", "year founded"))
         wants_namesake = "namesake" in q_low or "origin of name" in q_low
-        # Check if query contains a distinctive proper noun (e.g. a village/farm like 'Lochfield')
-        # that appears in THIS section but is absent from infoboxes — never let infobox mask exact entities!
+        # Only boost a non-infobox section for a proper noun (e.g. birthplace farm 'Lochfield')
+        # when that noun explicitly appears in a birth/early-life context inside that section
+        # — never suppress Infoboxes globally for cross-entity names like 'Louvre' or 'British'!
         raw_proper = {
             w.lower() for w in re.findall(r"\b[A-Z][a-z]{4,}\b", query)
-            if w.lower() not in title_toks and w.lower() not in {"nobel", "prize", "bridge", "space", "telescope", "observatory", "scottish", "berlin", "adelaide", "chemistry", "medicine", "physics", "french", "american", "british", "brooklyn", "golden", "state", "chandra", "spitzer", "nasa", "park", "service", "history", "biography", "discovery", "national", "french"}
+            if w.lower() not in title_toks and w.lower() not in {"nobel", "prize", "bridge", "space", "telescope", "observatory", "scottish", "berlin", "adelaide", "chemistry", "medicine", "physics", "french", "american", "british", "brooklyn", "golden", "state", "chandra", "spitzer", "nasa", "park", "service", "history", "biography", "discovery", "national", "louvre", "pyramid", "harvard", "columbia", "fraser", "museum", "orsay"}
         }
-        has_missing_infobox_proper = any(p in c_low for p in raw_proper) and not c.get("is_infobox")
-        if has_missing_infobox_proper and mh_intent:
-            score += 26.0
+        has_birthplace_proper = (
+            not c.get("is_infobox")
+            and bool(raw_proper)
+            and bool(re.search(r"\bborn\b.{0,80}\b(?:" + "|".join(re.escape(p) for p in raw_proper) + r")\b", c_low))
+        )
+        if has_birthplace_proper and mh_intent:
+            score += 34.0
         if wants_namesake and any(w in c_low for w in ("etymology", "named after", "named for", "in honor of", "honour of", "renamed ")):
             score += 12.0
+        if any(w in q_low for w in ("daughter", "mother", "son-in-law")) and any(k in c_low for k in ("family nobel", "eldest daughter", "together with her husband")):
+            score += 34.0
         if "father" in q_low and ("his father" in c_low or "her father" in c_low):
             if re.search(r"\b(?:father|son of|daughter of)\s+[A-Z][a-z]+\s+(?:[A-Z]\.\s+)?[A-Z][a-z]+", content_str):
                 score += 14.0
             else:
                 score -= 5.0
         if c.get("is_infobox"):
-            missing_proper_in_ib = bool(raw_proper and not all(p in c_low for p in raw_proper))
-            if mh_intent and not wants_table and not court_intent and not missing_proper_in_ib:
+            if mh_intent and not wants_table and not court_intent:
                 has_key_row = any(k in c_low for k in ("born", "opened", "dedicated", "launch date", "founded"))
                 has_full_date = bool(re.search(r"(?:born|opened|dedicated|launch date|founded)\s*\|[^\n]*\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\b[^\n]*\b(?:1[6789]\d{2}|20\d{2})\b", c_low))
                 if wants_key_date and has_key_row:
                     score += 28.0 if has_full_date else 22.0
                 else:
                     score += 16.0 if wants_key_date else 8.0
-            elif missing_proper_in_ib:
-                score -= 2.0
             elif wants_table or court_intent:
                 score -= 4.5
             else:
