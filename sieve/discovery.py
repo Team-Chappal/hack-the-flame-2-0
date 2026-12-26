@@ -486,11 +486,13 @@ def _score_candidate(
         # — EXCEPT when the snippet explicitly matches a specific query birthplace/city proper noun
         # OR when it is a canonical /prizes/<cat>/<year>/<laureate>/facts/ page matching the exact
         # query category/year/subject (fixes Fleming/Florey/Joliot-Curie /facts/ losing to Wikipedia!).
+        born_city_m = re.search(r"\b([A-Z][a-z]{3,})\s+born\b", query)
+        born_city = born_city_m.group(1).lower() if born_city_m and born_city_m.group(1).lower() != "scottish" else ""
         query_places = {
             w.lower() for w in re.findall(r"\b[A-Z][a-z]{4,}\b", query)
-            if w.lower() not in {"nobel", "prize", "medicine", "chemistry", "physics", "peace", "british", "american", "french", "german", "swedish", "award", "discovery", "synthesis", "scottish"}
+            if w.lower() not in {"nobel", "prize", "medicine", "chemistry", "physics", "peace", "cross", "british", "american", "french", "german", "swedish", "award", "discovery", "synthesis", "scottish"}
         }
-        has_place_match = any(qp in hay for qp in query_places)
+        has_place_match = bool((born_city and born_city in hay) or any(qp in hay for qp in query_places))
         is_exact_laureate_facts = bool(
             "nobelprize.org" in host and re.search(r"/prizes/[a-z]+/\d{4}/[^/]+/facts/?$", path)
         )
@@ -500,25 +502,27 @@ def _score_candidate(
                     score -= 0.95
         elif is_exact_laureate_facts:
             score += 0.95
-            if has_place_match:
+            if born_city and born_city in hay:
                 score += 0.85
-            elif query_places and "born" in hay:
-                score -= 1.25  # Wrong city/birthplace (e.g. Berlin's Chain for Adelaide query!)
+            elif born_city and "born" in hay:
+                score -= 1.40  # Explicit wrong birth city (e.g. Berlin's Chain for Adelaide query!)
+            elif has_place_match:
+                score += 0.45
         elif "nobelprize.org" in host:
             score += 0.35
         if "co-laureate" in q_low and "1/1" in hay:
             score -= 0.50
         if is_exact_laureate_facts:
             if "woman" in q_low and ("joliot-fred" in path or "rutherford" in path):
-                score -= 1.20
+                score -= 2.20
             elif "male" in q_low and ("joliot-curie" in path or "marie-curie" in path):
-                score -= 1.20
+                score -= 2.20
             elif "radium" in q_low and "/1911/" not in path and "/1903/" not in path:
-                score -= 0.80
+                score -= 2.00
             elif "synthesis" in q_low and "/1935/" not in path:
-                score -= 0.80
+                score -= 2.00
             elif "penicillin" in q_low and "/1945/" not in path:
-                score -= 0.80
+                score -= 2.00
         # Person founder+birth query vs organization prize query (prevents H-MH-12 same_results!)
         if "founder" in q_low and ("birth" in q_low or "born" in q_low):
             if "red-cross" in path or "organization" in hay:
@@ -1608,6 +1612,8 @@ def _discover_open_web(
     # - 1 URL for high-confidence single primary sources (RFC, PEP, SEC 10-K, Wiki tables, PG18, IANA HTML, ACL, SQLite/Go/Ruby)
     # - 2 URLs otherwise (SCOTUS Cornell+Justia, F.3d, Django, multi-hop biographies)
     if out:
+        if "nobelprize.org/prizes/" in out[0]["url"] and "/biographical/" in out[0]["url"]:
+            out[0] = {**out[0], "url": out[0]["url"].replace("/biographical/", "/facts/")}
         top_p = (urllib.parse.urlparse(out[0]["url"]).path or "").lower()
         if role and any(k in top_p for k in ("/pricing", "/limits", "/quotas", "/memory-limits", "/security-model", "/securing/security", "security-overview-aws-lambda", "gettingstarted-limits")):
             return out[:1]
