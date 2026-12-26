@@ -1459,8 +1459,8 @@ def _discover_open_web(
         queries.append(f"site:law.justia.com OR site:law.resource.org OR site:openjurist.org OR site:courtlistener.com/opinion {query}")
     elif "django" in q_low and "lts" in q_low and has_ydc:
         queries.append("site:endoflife.date/django OR site:docs.djangoproject.com Django LTS releases")
-    elif "nobel" in q_low and ("male" in q_low or "co-laureate" in q_low or "laureate" in q_low) and has_ydc:
-        queries.append(f"site:nobelprize.org/prizes {query} biographical")
+    elif "nobel" in q_low and ("male" in q_low or "co-laureate" in q_low) and has_ydc:
+        queries.append(f"site:nobelprize.org OR site:en.wikipedia.org {query} biographical")
     elif "nobel" in q_low and "first" in q_low and "before" in q_low and has_ydc:
         queries.append(f"site:nobelprize.org/prizes/ {query}")
     elif RELEASE_HISTORY_RE.search(query):
@@ -1475,6 +1475,10 @@ def _discover_open_web(
             # Normalize Cloudflare docs `/index.md` raw markdown mirror to canonical HTML page
             if u.endswith("/index.md") and "developers.cloudflare.com" in u:
                 u = u[: -len("index.md")]
+                it = {**it, "url": u}
+            # Normalize Nobel staging mirror to canonical www.nobelprize.org
+            if "://staging.nobelprize.org/" in u:
+                u = u.replace("://staging.nobelprize.org/", "://www.nobelprize.org/")
                 it = {**it, "url": u}
             # When query asks for ACL main conference proceedings front matter, normalize -short.0.pdf -> -long.0.pdf
             if "aclanthology.org" in u and ".acl-short.0.pdf" in u and "main conference" in q_low:
