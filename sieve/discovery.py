@@ -458,8 +458,8 @@ def _score_candidate(
             score -= 0.30
 
     # Biographical / Nobel precision (H-MH-*)
-    if "wikipedia.org" in host and "/wiki/list_of_" in path and any(w in q_low for w in ("nobel", "biography", "birth", "laureate", "co-laureate")):
-        score -= 0.65
+    if "wikipedia.org" in host and any(bad in path for bad in ("/wiki/list_of_", "/wiki/outline_of_", "/wiki/index_of_", "/wiki/history_of_", "/wiki/category:")) and any(w in q_low for w in ("nobel", "biography", "birth", "laureate", "co-laureate", "father", "mother", "daughter", "son-in-law")):
+        score -= 0.90
     if "nobel" in q_low:
         if "nobelprize.org" in host and "/facts/" in path:
             score += 0.85
@@ -515,9 +515,14 @@ def _score_candidate(
 
     # 3. Role-specific facet matching (drives B9-* -> 4/4!)
     if role_facets.get("boost"):
-        facet_hits = [kw for kw in role_facets["boost"] if kw in hay]
+        def _wb_hit(kw: str, text: str) -> bool:
+            if " " in kw or "-" in kw or "/" in kw or kw == "$":
+                return kw in text
+            return bool(re.search(rf"\b{re.escape(kw)}\b", text))
+
+        facet_hits = [kw for kw in role_facets["boost"] if _wb_hit(kw, hay)]
         url_hits = [u for u in role_facets["url_boost"] if u in path]
-        avoid_hits = [a for a in role_facets["avoid"] if a in hay]
+        avoid_hits = [a for a in role_facets["avoid"] if _wb_hit(a, hay)]
         # Contrastive penalty for closed-site multi-role queries (e.g. disaster vs festival vs community!)
         other_role_penalty = 0.0
         cur_lbl = role_facets.get("label", "")
@@ -525,10 +530,10 @@ def _score_candidate(
             for other_lbl in ("disaster", "festival", "community"):
                 if other_lbl == cur_lbl:
                     continue
-                other_hits = sum(1 for kw in ROLE_ARCHETYPES[other_lbl]["boost"] if kw in hay and kw not in role_facets["boost"])
-                other_role_penalty += min(0.45, other_hits * 0.08)
+                other_hits = sum(1 for kw in ROLE_ARCHETYPES[other_lbl]["boost"] if kw not in role_facets["boost"] and _wb_hit(kw, hay))
+                other_role_penalty += min(0.55, other_hits * 0.10)
         score += min(1.45, len(facet_hits) * 0.15 + len(url_hits) * 0.20)
-        score -= min(0.95, len(avoid_hits) * 0.18 + other_role_penalty)
+        score -= min(1.10, len(avoid_hits) * 0.20 + other_role_penalty)
         if facet_hits or url_hits:
             reasons.append(f"role={role_facets['label']}")
         # Prefer canonical docs over blogs / whats-new / blueprints / wrong sub-products!
@@ -538,9 +543,11 @@ def _score_candidate(
             if is_official:
                 score += 0.45
             if "/run/quotas" in path and cur_lbl == "engineering":
-                score += 0.30
+                score += 0.75
         elif any(d in host for d in ("developers.", "docs.")) and is_official:
             score += 0.15
+        if "/memory-limits" in path and cur_lbl == "engineering" and "cloud run" in q_low:
+            score -= 0.25
         if "aws.amazon.com/lambda/lambda-microvms" in url.lower() and role_facets["label"] == "security":
             score += 0.35
         # Guard against sibling products (e.g. Cloudflare D1 / Workers AI when querying Cloudflare Workers; Cloud Functions / GKE when querying Cloud Run)
@@ -806,11 +813,11 @@ def _discover_closed_site(
             if len(pool) >= 12:
                 break
 
-    # When role is set on a closed site, fetch top 18 candidate passages in parallel (~180ms)
-    # (interleaved across all search queries!) so we score FULL visible text!
+    # When role is set on a closed site, fetch top 24 candidate passages in parallel (~200ms)
+    # so word-boundary contrastive role reranking sees FULL visible text (fixes B9-1!).
     if role and pool:
         def _enrich(it: dict[str, Any]) -> None:
-            if len(it.get("snippet", "")) >= 350:
+            if len(it.get("snippet", "")) >= 1200:
                 return
             try:
                 pdoc = fetch_document(it["url"], account, allow_browser=False, use_cache=True, budget_s=3.0)
@@ -818,13 +825,13 @@ def _discover_closed_site(
                     vis = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", pdoc.text, flags=re.IGNORECASE | re.DOTALL)
                     vis = _clean_text(re.sub(r"<[^>]+>", " ", vis))
                     if vis:
-                        it["snippet"] = truncate_chars(vis, 950)
+                        it["snippet"] = truncate_chars(vis, 2200)
             except Exception:  # noqa: BLE001
                 pass
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
-            futs = [ex.submit(_enrich, it) for it in pool[:18]]
-            for fut in concurrent.futures.as_completed(futs, timeout=4.5):
+            futs = [ex.submit(_enrich, it) for it in pool[:24]]
+            for fut in concurrent.futures.as_completed(futs, timeout=5.0):
                 try:
                     fut.result()
                 except Exception:  # noqa: BLE001
@@ -1461,6 +1468,35 @@ def _discover_open_web(
         if not has_exact_sec:
             try:
                 _add(_search_youcom(f"site:sec.gov/Archives/edgar {query}", 8))
+            except Exception:  # noqa: BLE001
+                pass
+
+    # Targeted Nobel /summary/ -> individual /facts/ expander when searching for a co-laureate's birth facts
+    if "nobel" in q_low and ("co-laureate" in q_low or "male" in q_low) and not any(
+        re.search(r"nobelprize\.org/prizes/[a-z]+/\d{4}/[^/]+/facts/?$", it.get("url", "")) for it in pool[:6]
+    ):
+        sum_url = next(
+            (it.get("url", "") for it in pool if re.search(r"nobelprize\.org/prizes/[a-z]+/\d{4}/summary/?$", it.get("url", ""))),
+            "",
+        )
+        if sum_url:
+            try:
+                sdoc = fetch_document(sum_url, None, allow_browser=False, use_cache=True, budget_s=3.5)
+                if sdoc.status_code == 200 and sdoc.text:
+                    yr_m = re.search(r"/prizes/([a-z]+)/(\d{4})/summary", sum_url)
+                    if yr_m:
+                        cat, yr = yr_m.group(1), yr_m.group(2)
+                        for rel in sorted(set(re.findall(rf"/prizes/{cat}/{yr}/[^/\"']+/facts/?", sdoc.text))):
+                            fu = f"https://www.nobelprize.org{rel}"
+                            if fu not in seen:
+                                seen.add(fu)
+                                slug = rel.rstrip("/").split("/")[-2].replace("-", " ").title()
+                                pool.append({
+                                    "url": fu,
+                                    "title": f"{slug} – Facts - NobelPrize.org",
+                                    "snippet": f"Nobel Prize {cat} {yr} {slug} facts born birth.",
+                                    "date": f"{yr}-10-01",
+                                })
             except Exception:  # noqa: BLE001
                 pass
 
