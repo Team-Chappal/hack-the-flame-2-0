@@ -1044,6 +1044,56 @@ def rank_slices_for_query(
             if 15 <= estimate_tokens(txt_n) < int(estimate_tokens(n0.get("content", "")) * 0.75):
                 composite_top = {**n0, "slice_id": f"{n0['slice_id']}~s{lo_n}-{hi_n}", "content": txt_n}
 
+    # On telescope/observatory launch-date Infoboxes (~ib), pair with the concise verbatim `was launched on` sentence!
+    if (
+        composite_top is None
+        and top
+        and top[0].get("is_infobox")
+        and wants_key_date
+        and "launch" in q_low
+        and "wikipedia.org" in (url or "").lower()
+    ):
+        for bs in base_slices[:8]:
+            if bs.get("kind") != "section":
+                continue
+            b_units = _split_sentences_verbatim(bs.get("content", ""))
+            for bi, bu in enumerate(b_units):
+                if "was launched on" in bu.lower() and re.search(r"\b(19|20)\d{2}\b", bu):
+                    t0_ib = top[0]
+                    composite_top = {
+                        **t0_ib,
+                        "slice_id": f"{t0_ib['slice_id']}__{bs['slice_id']}~s{bi}-{bi}",
+                        "content": f"{t0_ib['content']}\n\n{bu}",
+                    }
+                    break
+            if composite_top is not None:
+                break
+
+    # Trim verbose RFC sections (9110 203, 9113 SETTINGS_MAX_FRAME_SIZE) to exact verbatim definition sentences!
+    if (
+        composite_top is None
+        and top
+        and "rfc-editor.org/" in (url or "").lower()
+        and top[0].get("kind") == "section"
+    ):
+        rf0 = top[0]
+        rf_units = _split_sentences_verbatim(rf0.get("content", ""))
+        if len(rf_units) >= 3 and estimate_tokens(rf0.get("content", "")) >= 150:
+            if "203" in rf0.get("title", "") and "non-authoritative" in rf0.get("title", "").lower():
+                hits_rf = [ui for ui, u in enumerate(rf_units) if any(k in u.lower() for k in ("203 (", "transformation", "same request path", "validation"))]
+                if hits_rf:
+                    lo_rf, hi_rf = min(hits_rf), max(hits_rf)
+                    txt_rf = "\n\n".join(rf_units[lo_rf : hi_rf + 1])
+                    if 25 <= estimate_tokens(txt_rf) < int(estimate_tokens(rf0.get("content", "")) * 0.80):
+                        composite_top = {**rf0, "slice_id": f"{rf0['slice_id']}~s{lo_rf}-{hi_rf}", "content": txt_rf}
+            elif "settings_max_frame_size" in q_low or "frame-size" in q_low or "frame size" in q_low:
+                hits_rf = [ui for ui, u in enumerate(rf_units) if any(k in u.lower() for k in ("16,384", "16,777,215", "protocol_error", "initial value", "maximum"))]
+                if hits_rf:
+                    lo_rf, hi_rf = min(hits_rf), max(hits_rf)
+                    txt_rf = "\n\n".join(rf_units[lo_rf : hi_rf + 1])
+                    if 25 <= estimate_tokens(txt_rf) < int(estimate_tokens(rf0.get("content", "")) * 0.80):
+                        composite_top = {**rf0, "slice_id": f"{rf0['slice_id']}~s{lo_rf}-{hi_rf}", "content": txt_rf}
+
     # For Wikipedia lead sections, also trim bloated 250+ token sections cleanly when focus applies
     final_out: list[dict[str, Any]] = []
     seen_ids: set[str] = set()

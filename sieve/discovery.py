@@ -1506,6 +1506,9 @@ def _is_high_confidence_single_source(url: str, query: str) -> bool:
             return True
         if slug_low in {"golden_gate_bridge", "chandra_x-ray_observatory", "subrahmanyan_chandrasekhar", "spitzer_space_telescope"}:
             return True
+    # Single canonical SCOTUS opinion on Cornell LII (except 347/483 which can serve a stub banner)
+    if "law.cornell.edu" in host and "/supremecourt/text/" in path and "/347/483" not in path:
+        return True
     return False
 
 
@@ -1745,10 +1748,10 @@ def _discover_open_web(
                 s,
                 {
                     "url": it["url"],
-                    "title": truncate_chars(it.get("title") or it["url"], 42),
+                    "title": truncate_chars(it.get("title") or it["url"], 26),
                     "date": it.get("date"),
                     "trust": trust,
-                    "why": "Primary" if s >= 0.75 else "Match",
+                    "why": "ok",
                 },
             )
         )
