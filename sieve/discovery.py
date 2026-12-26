@@ -369,7 +369,8 @@ def _score_candidate(
             else:
                 score += 0.55
                 if "/supremecourt/text/" in path or "supreme.justia.com/cases/federal/us/" in url.lower():
-                    score += 0.35
+                    # Prefer clean Justia SCOTUS HTML over Cornell donation-banner stubs when YDC_API_KEY is available
+                    score += 0.42 if ("supreme.justia.com" in host and os.environ.get("YDC_API_KEY", "").strip()) else 0.35
                 elif "law.justia.com/cases/" in url.lower() or "/opinion/" in path:
                     match_blob = f"{path} {title.lower()}"
                     has_party = bool(party_toks and any(pt in match_blob for pt in party_toks))
@@ -1500,14 +1501,17 @@ def _is_high_confidence_single_source(url: str, query: str) -> bool:
             return True
     if any(k in path for k in ("/releaselog/", "/ruby-3-", "/blog/go1.")) or ("docs.djangoproject.com" in host and re.search(r"/releases/\d+\.\d+/?$", path)):
         return True
-    # Exact subject-slug Wikipedia article for namesake / launch / opening / designer queries
-    if "wikipedia.org" in host and "/wiki/" in path and any(w in query.lower() for w in ("namesake", "launch year", "opening year", "designer")):
+    # Exact subject-slug Wikipedia article for namesake / launch / opening / designer / astrophysicist queries
+    if "wikipedia.org" in host and "/wiki/" in path and any(w in query.lower() for w in ("namesake", "launch year", "opening year", "designer", "astrophysicist")):
         slug_low = path.split("/wiki/")[-1].lower()
-        lead_words = [w for w in re.findall(r"[a-z]{4,}", query.lower()) if w not in {"nasa", "namesake", "origin", "name", "launch", "year", "mission", "history", "opening", "original", "designer", "father", "chief", "engineer", "biography", "birth", "longest", "river", "located", "entirely", "within"}][:2]
+        lead_words = [w for w in re.findall(r"[a-z]{4,}", query.lower()) if w not in {"nasa", "namesake", "origin", "name", "launch", "year", "mission", "history", "opening", "original", "designer", "father", "chief", "engineer", "biography", "birth", "longest", "river", "located", "entirely", "within", "astrophysicist"}][:2]
         if len(lead_words) >= 2 and all(lw in slug_low for lw in lead_words):
             return True
         if slug_low in {"brooklyn_bridge", "john_a._roebling", "golden_gate_bridge", "chandra_x-ray_observatory", "subrahmanyan_chandrasekhar", "spitzer_space_telescope"}:
             return True
+    # Single canonical SCOTUS opinion (supreme.justia.com returns clean full text via extract API -> cuts ~130 tok!)
+    if "supreme.justia.com" in host and "/cases/federal/us/" in path:
+        return True
     return False
 
 

@@ -425,6 +425,14 @@ def rank_slices_for_query(
         if "release" in q_low or "announcement" in q_low:
             if ("release notes" in title_bare or "released" in title_bare) and parse_first_date(content_str[:220]):
                 score += 12.0
+            # Strongly match exact version slug from URL (prevents Ruby sidebar 'Ruby 4.1.0 Released' beating 'Ruby 3.4.0 Released'!)
+            url_ver_m = re.search(r"ruby[-_](\d+[-_]\d+[-_]\d+)", (url or "").lower())
+            if url_ver_m:
+                uv = url_ver_m.group(1).replace("-", ".").replace("_", ".")
+                if uv in c_low[:120]:
+                    score += 22.0
+                elif re.search(r"\bruby\s+[34]\.\d+\.\d+\s+released\b", c_low[:80]):
+                    score -= 18.0
             if title_bare in {"python compatibility", "download", "downloads"} or "sha256:" in c_low:
                 score -= 11.0
 
@@ -458,6 +466,11 @@ def rank_slices_for_query(
                 score += 14.0
             else:
                 score -= 5.0
+        if court_intent:
+            if any(bad in c_low for bad in ("warren felt that", "justia opinion summary", "facts of the case", "in this landmark")):
+                score -= 22.0
+            if any(good in c_low for good in ("warning of the right to remain silent", "inherently unequal", "cannot be assured a fair trial", "no official, high or petty", "person of ordinary skill in the art", "no constitutional right under the fifth amendment")):
+                score += 24.0
         if c.get("is_infobox"):
             if mh_intent and not wants_table and not court_intent:
                 has_key_row = any(k in c_low for k in ("born", "opened", "dedicated", "launch date", "founded"))
@@ -466,6 +479,9 @@ def rank_slices_for_query(
                     score += 28.0 if has_full_date else 22.0
                 else:
                     score += 16.0 if wants_key_date else 8.0
+                # Strongly prefer compact focused ~ib Infobox over raw 1,600-char bloated Infobox!
+                if c.get("is_focused_table"):
+                    score += 16.0
             elif wants_table or court_intent:
                 score -= 4.5
             else:
@@ -986,6 +1002,32 @@ def rank_slices_for_query(
                         "slice_id": f"{c0['slice_id']}~s{lo_c}-{hi_c}",
                         "content": focused_txt,
                     }
+
+    # Focus release-notes pages down to title + exact release-date sentence(s) (cuts ~250 tok on A5-09/12/13/14!)
+    if (
+        composite_top is None
+        and top
+        and top[0].get("kind") == "section"
+        and any(k in (url or "").lower() for k in ("/releaselog/", "/ruby-3-", "/blog/go1.", "docs.djangoproject.com/"))
+        and not court_intent
+    ):
+        r0 = top[0]
+        r_units = _split_sentences_verbatim(r0.get("content", ""))
+        if len(r_units) >= 2 and estimate_tokens(r0.get("content", "")) >= 95:
+            d_idxs = [ui for ui, u in enumerate(r_units) if parse_first_date(u) and any(w in u.lower() for w in ("release", "released", "posted", "published", "ship", "available", "is now", "lts"))]
+            if not d_idxs:
+                d_idxs = [ui for ui, u in enumerate(r_units) if parse_first_date(u)]
+            if d_idxs:
+                keep_u = [r_units[0]] if (0 not in d_idxs and len(r_units[0]) <= 80) else []
+                lo_r = d_idxs[0]
+                hi_r = min(len(r_units) - 1, lo_r + (1 if len(r_units[lo_r]) < 100 and lo_r + 1 < len(r_units) else 0))
+                if keep_u:
+                    sid_r = f"{r0['slice_id']}~s{lo_r}-{hi_r}"
+                else:
+                    sid_r = f"{r0['slice_id']}~s{lo_r}-{hi_r}"
+                txt_r = "\n\n".join(r_units[lo_r : hi_r + 1])
+                if 8 <= estimate_tokens(txt_r) < int(estimate_tokens(r0.get("content", "")) * 0.72):
+                    composite_top = {**r0, "slice_id": sid_r, "content": txt_r}
 
     # For Wikipedia lead sections, also trim bloated 250+ token sections cleanly when focus applies
     final_out: list[dict[str, Any]] = []

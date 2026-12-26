@@ -150,6 +150,7 @@ def handle_inspect(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         "nobelprize.org/prizes/", "postgresql.org/docs/", "iana.org/assignments/",
         "medal_table", "_census", "_fifa_world_cup", "releaselog/", "/ruby-3-",
         "/blog/go1.", "docs.djangoproject.com/", "sec.gov/archives/edgar/",
+        "supreme.justia.com/", "law.cornell.edu/supremecourt/",
     )) and not is_multi_clause
     max_sl = 4 if is_multi_clause else (1 if is_single_fact else 2)
     title_cap = 64 if is_multi_clause else 34
