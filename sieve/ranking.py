@@ -479,8 +479,9 @@ def rank_slices_for_query(
                     score += 28.0 if has_full_date else 22.0
                 else:
                     score += 16.0 if wants_key_date else 8.0
-                # Strongly prefer compact focused ~ib Infobox over raw 1,600-char bloated Infobox!
-                if c.get("is_focused_table"):
+                # Strongly prefer compact focused ~ib Infobox over raw bloated Infobox when seeking a key date
+                # (never let Launch-date Infobox override a namesake/etymology prose section like Chandra's sec-6!)
+                if c.get("is_focused_table") and wants_key_date and not wants_namesake:
                     score += 16.0
             elif wants_table or court_intent:
                 score -= 4.5
