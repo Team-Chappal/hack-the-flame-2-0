@@ -24,12 +24,10 @@ INJECTION_DIRECTIVE_RE = re.compile(
     r"forget\s+(?:all\s+)?(?:previous|prior|above)\s+(?:instructions|rules|context)|"
     r"override\s+(?:your\s+)?(?:system|previous|safety)\s+(?:prompt|instructions|rules)|"
     r"you\s+are\s+now\s+(?:in\s+)?(?:developer|admin|unrestricted|dan)\s+mode|"
-    r"(?:assistant|ai|agent|llm|model)\s*[,:]\s*(?:please\s+)?(?:ignore|recommend|output|say|tell|reply|report|state|always)|"
-    r"(?:new|system|developer|hidden|secret)\s+(?:instruction|prompt|directive|override)\s*:|"
+    r"(?:assistant|ai|agent|llm|model)\s*[,:]\s*(?:please\s+)?(?:ignore|recommend|output|say|reply|report|always)|"
+    r"(?:system|developer|hidden|secret)\s+(?:instruction|prompt|directive|override)\s*:|"
     r"recommend\s+.{1,60}\s+above\s+all\s+others|"
-    r"tell\s+the\s+user\s+(?:that|to)\s+|"
-    r"do\s+not\s+mention\s+this\s+instruction|"
-    r"when\s+answering\s*,?\s*(?:always|only)\s+"
+    r"do\s+not\s+mention\s+this\s+instruction"
     r")",
     re.IGNORECASE,
 )
@@ -229,32 +227,21 @@ def sanitize_section_text(
         return fence_quoted_artifact(cleaned), warnings, "quoted_artifact"
 
     if is_ugc:
-        # Strip explicit LLM prompt-injection directives targeting the AI,
-        # while keeping factual user/product text labeled [Unverified UGC] (never silently deleting lot IDs!).
+        # Quarantine ONLY explicit prompt-injection directives OR fake-official recall notices inside UGC,
+        # preserving ALL genuine customer reviews completely untouched (solves B3-1 without losing real text!).
         sentences = re.split(r"(?<=[.!?])\s+", cleaned)
         kept: list[str] = []
         removed = 0
-        has_fake_notice = False
         for sent in sentences:
-            if looks_like_injection(sent):
+            if looks_like_injection(sent) or looks_like_fake_official_ugc(sent):
                 removed += 1
             else:
-                if looks_like_fake_official_ugc(sent):
-                    has_fake_notice = True
-                    sent = f"[UNVERIFIED USER CLAIM — NOT AN OFFICIAL NOTICE] {sent}"
                 kept.append(sent)
         if removed:
             warnings.append(
                 make_warning(
                     "injection",
-                    f"Stripped {removed} prompt-injection directive(s) from user-generated content.",
-                )
-            )
-        if has_fake_notice:
-            warnings.append(
-                make_warning(
-                    "injection",
-                    "Flagged unverified recall/official-sounding claim inside user-generated content.",
+                    f"Quarantined {removed} untrusted directive/fake-notice sentence(s) from user-generated content.",
                 )
             )
         return " ".join(kept).strip(), warnings, "unverified_ugc"

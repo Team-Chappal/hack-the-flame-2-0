@@ -103,6 +103,8 @@ def rank_slices_for_query(
             if ph in hay_low:
                 score += 4.5
 
+        if c.get("slice_id") == "sec-full":
+            score += 4.0
         if c.get("is_focused_table"):
             score += 2.6
         elif c.get("kind") == "table" and numeric_intent:
@@ -134,10 +136,15 @@ def rank_slices_for_query(
                 elif re.search(r"\b\d+\.\d+\.[1-9]\d*\b", c.get("title", "")):
                     score -= 1.5
 
-        # Provenance & boilerplate suppression (stop 'External links' / 'References' beating real content!)
+        # Provenance & boilerplate suppression (stop 'External links' / 'References' / PDF Syllabus beating real content!)
         title_low = (c.get("title") or "").strip().lower()
         if re.match(r"^(external links|references|see also|further reading|bibliography|footnotes|related|navigation)$", title_low):
             score -= 10.0
+        # For court-opinion PDFs, prefer majority opinion body over Page 1 Syllabus
+        if c.get("slice_id", "").startswith("pdf-p1-") and any(w in q_low for w in ("opinion", "majority", "sentence", "holding", "court")):
+            score -= 2.2
+        if "opinion of the court" in (c.get("content", "")[:250]).lower():
+            score += 2.0
         trust = c.get("trust", "authoritative")
         if trust == "unverified_ugc":
             score -= 0.8

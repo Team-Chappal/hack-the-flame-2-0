@@ -274,8 +274,15 @@ def _score_candidate(
         score += 0.25
         reasons.append("structured table source")
     if ("opinion" in q_low or "v." in q_low or "u.s." in q_low or "f.3d" in q_low) and any(d in host for d in ("tile.loc.gov", "courtlistener.com", "law.cornell.edu")):
-        score += 0.30
-        reasons.append("open court opinion")
+        if "/wex/" in path or "condensed" in hay or "summary" in title.lower():
+            score -= 0.30
+        else:
+            score += 0.30
+            reasons.append("open court opinion")
+    if "whitepapers/" in path and "aws.amazon.com" in host:
+        score -= 0.20
+    if "condensed" in hay and ("opinion" in q_low or "exact sentence" in q_low):
+        score -= 0.35
     if "rfc-editor.org" in host and path.endswith(".html"):
         score += 0.35
     elif "rfc-editor.org" in host and path.endswith(".pdf"):

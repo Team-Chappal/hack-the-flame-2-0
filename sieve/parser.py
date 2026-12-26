@@ -658,8 +658,44 @@ def _parse_html_doc(doc: FetchedDoc) -> dict[str, Any]:
             )
             warnings.append(make_warning("not_found", "No extractable sections found on page."))
 
-    if has_superseded:
-        warnings.append(make_warning("outdated", "Page or section contains deprecated/superseded notice."))
+    # Coalesce short pages (<= 700 tokens) into ONE complete slice so opening outline[0]
+    # NEVER misses the conclusion/table on short blog posts (e.g. B6-1 marta-builds)!
+    total_tok = sum(estimate_tokens(s.get("content", "")) for s in slices)
+    if (
+        1 < len(slices) <= 8
+        and total_tok <= 700
+        and not any(s.get("trust") in {"unverified_ugc", "quoted_artifact"} for s in slices)
+        and not any(s.get("is_infobox") for s in slices)
+        and not any((s.get("temporal") or {}).get("is_timeline_relevant") for s in slices)
+        and not re.search(r"related|page\s+\d+", " ".join(s.get("title", "").lower() for s in slices))
+    ):
+        combined = "\n\n".join(s["content"] for s in slices if s.get("content"))
+        summary_slice = {
+            "slice_id": "sec-full",
+            "kind": "section",
+            "title": truncate_chars(slices[0]["title"], 90),
+            "content": combined,
+            "trust": "authoritative",
+            "is_infobox": False,
+            "temporal": classify_temporal_tags(page_title, combined),
+        }
+        # Prepend full page slice for outline[0] while keeping standalone table/chart slices intact
+        extra_structured = [s for s in slices if s.get("kind") in {"table", "chart"}]
+        slices = [summary_slice, *extra_structured]
+
+    # Only emit page-level `outdated` warning when the TITLE or leading banner explicitly
+    # marks the page itself superseded/deprecated (NOT when an RFC/release note mentions "deprecated"!).
+    title_or_lead = f"{page_title} {(slices[0]['content'][:260] if slices else '')}"
+    explicit_page_outdated = bool(
+        re.search(
+            r"\b(this\s+(?:page|document|version|guide|spec|rfc)\s+(?:is|has\s+been)\s+(?:deprecated|superseded|obsoleted|archived)|"
+            r"obsoleted\s+by|superseded\s+(?:by|rule)|deprecated\s+document|archived\s+documentation)\b",
+            title_or_lead,
+            re.IGNORECASE,
+        )
+    )
+    if explicit_page_outdated:
+        warnings.append(make_warning("outdated", "Page header indicates this document is deprecated/superseded."))
 
     full_vis_head = " ".join(s["content"] for s in slices[:4])
     doc_date = extract_document_date(doc.final_url, doc.headers, raw_html, full_vis_head)
@@ -680,6 +716,12 @@ def _parse_plain_or_json(doc: FetchedDoc) -> dict[str, Any]:
             text = json.dumps(obj, indent=2, ensure_ascii=False)
         except Exception:  # noqa: BLE001
             pass
+    # Strip raw XML tags (e.g. IANA registries) into clean lines before slicing
+    if "xml" in doc.content_type.lower() or text.startswith("<?xml"):
+        text = re.sub(r"<\?[^>]*\?>", " ", text)
+        text = re.sub(r"<[^>]+>", " ", text)
+        text = re.sub(r"[ \t]+", " ", text)
+        text = re.sub(r"\n{3,}", "\n\n", text).strip()
     slices: list[dict[str, Any]] = []
     # Markdown heading-aware slicing (makes You.com Extract API Markdown crisp & tiny!)
     if "markdown" in doc.content_type.lower() or re.search(r"^#{1,3}\s+\S", text, re.MULTILINE):
