@@ -365,8 +365,10 @@ def fetch_document(
     login_blocked = False
     t1_failed_exc: Exception | None = None
 
-    remaining = max(2.0, budget_s - (time.monotonic() - start))
-    t1_timeout = min(TIER1_TIMEOUT_S, remaining)
+    is_large_pdf = url.lower().split("?", 1)[0].endswith(".pdf")
+    eff_budget = max(budget_s, 15.0) if is_large_pdf else budget_s
+    remaining = max(2.0, eff_budget - (time.monotonic() - start))
+    t1_timeout = min(9.5 if is_large_pdf else TIER1_TIMEOUT_S, remaining)
 
     content_type = ""
     raw_bytes = b""

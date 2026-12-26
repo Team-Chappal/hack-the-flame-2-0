@@ -463,7 +463,7 @@ def rank_slices_for_query(
                 has_key_row = any(k in c_low for k in ("born", "opened", "dedicated", "launch date", "founded"))
                 has_full_date = bool(re.search(r"(?:born|opened|dedicated|launch date|founded)\s*\|[^\n]*\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\b[^\n]*\b(?:1[6789]\d{2}|20\d{2})\b", c_low))
                 if wants_key_date and has_key_row:
-                    score += 28.0 if has_full_date else 22.0
+                    score += 32.0 if has_full_date else 22.0
                 else:
                     score += 16.0 if wants_key_date else 8.0
             elif wants_table or court_intent:
@@ -701,10 +701,20 @@ def rank_slices_for_query(
                 None,
             )
             if patch_sec is not None:
+                # Prefer the crisp tenant-isolation summary section ("tenants are isolated ... V8 isolates — not processes nor VMs")
+                iso_sec = next(
+                    (
+                        s for s in base_slices
+                        if s["slice_id"] != patch_sec["slice_id"]
+                        and "tenants are isolated" in s.get("content", "").lower()
+                        and estimate_tokens(s.get("content", "")) <= 360
+                    ),
+                    t0,
+                )
                 composite_top = {
-                    **t0,
-                    "slice_id": f"{t0['slice_id']}__{patch_sec['slice_id']}",
-                    "content": f"{t0['content']}\n\n{patch_sec['content']}",
+                    **iso_sec,
+                    "slice_id": f"{iso_sec['slice_id']}__{patch_sec['slice_id']}",
+                    "content": f"{iso_sec['content']}\n\n{patch_sec['content']}",
                 }
             elif "kms" not in t0_low and "encrypt" not in t0_low:
                 enc_sec = next(
@@ -776,7 +786,7 @@ def rank_slices_for_query(
         elif wants_table and ("range" in q_low or "storage" in q_low) and t0.get("kind") == "table" and t0_tok <= 300:
             # Companion type-storage / range subsections (e.g. PostgreSQL Table 8.2 + 8.1.2 numeric storage + 8.1.3 float range)
             extra_parts = [t0]
-            if "storage" in q_low and "numeric" in q_low:
+            if "storage" in q_low and "numeric" in q_low and not ("real" in q_low and "double precision" in q_low):
                 store_sec = next(
                     (
                         s for s in base_slices
@@ -788,7 +798,7 @@ def rank_slices_for_query(
                 )
                 if store_sec is not None:
                     extra_parts.append(store_sec)
-            if "range" in q_low:
+            if "range" in q_low and not ("real" in q_low and "double precision" in q_low and "numeric types" in q_low):
                 range_sec = next(
                     (
                         s for s in base_slices

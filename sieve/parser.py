@@ -300,17 +300,19 @@ def _parse_pdf_doc(doc: FetchedDoc) -> dict[str, Any]:
     slices: list[dict[str, Any]] = []
     warnings: list[dict[str, str]] = list(doc.warnings or [])
     full_text_head = ""
-    # Skip expensive table detection on U.S. Reports / court opinions (pure prose) or after 3s elapsed
-    is_opinion_pdf = any(k in doc.final_url.lower() for k in ("usrep", "court", "opinion", "scotus"))
+    # Skip expensive table detection on court opinions & ACL proceedings front matter (prose PDFs)
+    url_low = doc.final_url.lower()
+    is_opinion_pdf = any(k in url_low for k in ("usrep", "court", "opinion", "scotus"))
+    is_acl_frontmatter = "aclanthology.org/" in url_low and url_low.endswith(".0.pdf")
 
     with pymupdf.open(stream=doc.body_bytes, filetype="pdf") as pdf:
-        max_pages = 80 if is_opinion_pdf else 60
+        max_pages = 80 if is_opinion_pdf else (16 if is_acl_frontmatter else 60)
         for page_num in range(min(len(pdf), max_pages)):
             if page_num >= 20 and (time.monotonic() - t0) > 4.5:
                 break
             page = pdf[page_num]
             # Table extraction only when fast & likely tabular
-            if not is_opinion_pdf and (time.monotonic() - t0) < 2.5:
+            if not is_opinion_pdf and not is_acl_frontmatter and (time.monotonic() - t0) < 2.5:
                 try:
                     tf = page.find_tables()
                     if tf and tf.tables:
@@ -343,8 +345,23 @@ def _parse_pdf_doc(doc: FetchedDoc) -> dict[str, Any]:
             # Use default block reading order (sort=False) so 2-column Federal Reporter / ACL PDFs
             # are NEVER interleaved across columns! Then de-hyphenate line-wrap word splits.
             raw_text = page.get_text("text", sort=False) or ""
-            raw_text = re.sub(r"([A-Za-z])-\s*\n\s*([a-z])", r"\1\2", raw_text)
-            raw_text = re.sub(r"([A-Za-z])-\s+([a-z])", r"\1\2", raw_text)
+            # Preserve genuine compound prefixes (e.g. 'per-function', 'customer-managed')
+            # while still de-hyphenating normal PDF line-wrap word splits.
+            _compound_pfx = {
+                "per", "non", "self", "pre", "post", "multi", "cross", "customer", "user",
+                "read", "write", "single", "zero", "first", "second", "third", "high", "low",
+                "real", "long", "short", "full", "half", "auto", "sub", "re", "co", "well",
+                "server", "fine", "open", "end", "front", "back", "in", "out", "on", "off",
+                "up", "down", "all", "time", "role", "rule", "event", "rate", "cost",
+            }
+            def _dehyphen(m: re.Match[str]) -> str:
+                left, right = m.group(1), m.group(2)
+                if left.lower() in _compound_pfx:
+                    return f"{left}-{right}"
+                return f"{left}{right}"
+
+            raw_text = re.sub(r"\b([A-Za-z]{2,})-\s*\n\s*([a-z]{2,})", _dehyphen, raw_text)
+            raw_text = re.sub(r"\b([A-Za-z]{2,})-\s+([a-z]{2,})", _dehyphen, raw_text)
             if page_num == 0:
                 full_text_head = raw_text[:2000]
             paras = [p.strip() for p in re.split(r"\n{2,}", raw_text) if p.strip()]
