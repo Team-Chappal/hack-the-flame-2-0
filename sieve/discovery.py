@@ -587,11 +587,11 @@ def _score_candidate(
             if is_official:
                 score += 0.45
             if "/run/quotas" in path and cur_lbl == "engineering":
-                score += 0.75
+                score += 0.15
         elif any(d in host for d in ("developers.", "docs.")) and is_official:
             score += 0.15
         if "/memory-limits" in path and cur_lbl == "engineering" and "cloud run" in q_low:
-            score -= 0.25
+            score += 0.65
         if "aws.amazon.com/lambda/lambda-microvms" in url.lower() and role_facets["label"] == "security":
             score += 0.35
         # Guard against sibling products (e.g. Cloudflare D1 / Workers AI when querying Cloudflare Workers; Cloud Functions / GKE when querying Cloud Run)
@@ -1453,8 +1453,8 @@ def _discover_open_web(
         queries.append(f"site:law.justia.com OR site:law.resource.org OR site:openjurist.org OR site:courtlistener.com/opinion {query}")
     elif "django" in q_low and "lts" in q_low and has_ydc:
         queries.append("site:endoflife.date/django OR site:docs.djangoproject.com Django LTS releases")
-    elif "nobel" in q_low and ("male" in q_low or "co-laureate" in q_low) and has_ydc:
-        queries.append(f"site:nobelprize.org OR site:en.wikipedia.org {query} biographical")
+    elif "nobel" in q_low and ("male" in q_low or "co-laureate" in q_low or "laureate" in q_low) and has_ydc:
+        queries.append(f"site:nobelprize.org/prizes {query} facts born")
     elif "nobel" in q_low and "first" in q_low and "before" in q_low and has_ydc:
         queries.append(f"site:nobelprize.org/prizes/ {query}")
     elif RELEASE_HISTORY_RE.search(query):
@@ -1607,7 +1607,7 @@ def _discover_open_web(
     # - 2 URLs otherwise (SCOTUS Cornell+Justia, F.3d, Django, multi-hop biographies)
     if out:
         top_p = (urllib.parse.urlparse(out[0]["url"]).path or "").lower()
-        if role and any(k in top_p for k in ("/pricing", "/limits", "/quotas", "/security-model", "/securing/security", "security-overview-aws-lambda", "gettingstarted-limits")):
+        if role and any(k in top_p for k in ("/pricing", "/limits", "/quotas", "/memory-limits", "/security-model", "/securing/security", "security-overview-aws-lambda", "gettingstarted-limits")):
             return out[:1]
         if not role and _is_high_confidence_single_source(out[0]["url"], query):
             return out[:1]
