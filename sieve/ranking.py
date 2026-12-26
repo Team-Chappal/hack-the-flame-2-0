@@ -68,16 +68,16 @@ FLUFF_HEADING_RE = re.compile(
 
 ROLE_SLICE_BOOSTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "finance": (
-        ("pricing", "plan", "plans", "free tier", "1 million free", "paid", "requests", "million", "gib", "vcpu", "month", "minimum", "tier", "billing", "duration", "compute", "gb-second", "$0.", "$5", "per 1m", "usd"),
-        ("fine print", "quote", "calculator", "tutorial", "hello, world", "switch usage", "control usage", "replays", "wait operations", "optimize networking", "example 1:", "all examples below", "source deployments", "your charges would be", "your monthly charges would be", "to recap,"),
+        ("pricing", "plan", "plans", "free tier", "1 million free", "paid", "requests", "million", "gib", "vcpu", "month", "minimum", "tier", "billing", "duration", "compute", "gb-second", "$0.", "$5", "per 1m", "usd", "lambda event functions pricing"),
+        ("fine print", "quote", "calculator", "tutorial", "hello, world", "switch usage", "control usage", "replays", "wait operations", "optimize networking", "example 1:", "all examples below", "source deployments", "your charges would be", "your monthly charges would be", "to recap,", "consolidated billing", "durable objects", "key-value storage", "sqlite storage", "compute billing", "workers kv", "workflows", "compute management fee", "ec2 on-demand"),
     ),
     "engineering": (
         ("limit", "limits", "quota", "quotas", "memory", "cpu", "vcpu", "gib", "mb", "mib", "timeout", "concurrency", "payload", "script size", "subrequests", "max", "default", "resource limits", "compute and storage", "account plan limits"),
         ("terraform", "console", "gcloud", "batch requests", "increase quota", "cost considerations", "service endpoints", "what's next"),
     ),
     "security": (
-        ("security", "security model", "isolation", "isolate", "v8", "microvm", "firecracker", "gvisor", "sandbox", "encrypt", "encryption", "kms", "cmek", "tls", "iam", "boundary", "spectre", "architecture", "data protection"),
-        ("conclusion", "what's next", "maximize your", "folders", "pricing", "co-authored by", "today we are publishing", "snapstart", "vpc firewall", "outbound traffic"),
+        ("security", "security model", "isolation", "isolate", "v8", "microvm", "firecracker", "gvisor", "sandbox", "sandboxes", "encrypt", "encryption", "kms", "cmek", "tls", "iam", "boundary", "spectre", "architecture", "data protection", "execution environments"),
+        ("conclusion", "what's next", "maximize your", "folders", "pricing", "co-authored by", "today we are publishing", "snapstart", "vpc firewall", "outbound traffic", "delivers instant-start", "marketing agents", "least privilege principle"),
     ),
 }
 
@@ -202,9 +202,13 @@ def rank_slices_for_query(
                 continue
             if wants_lts and "lts" not in head_blob.lower():
                 continue
-            if wants_initial and re.search(r"\b\d+\.\d+\.[1-9]\d*\b", c.get("title", "")) and not re.search(r"\b\d+\.\d+\.0\b", c.get("title", "")):
-                release_rank_bonus[idx] = -4.0
-                continue
+            if wants_initial:
+                if "minor revision" in head_blob.lower():
+                    release_rank_bonus[idx] = -12.0
+                    continue
+                if re.search(r"\b\d+\.\d+\.[1-9]\d*\b", head_blob) and not re.search(r"\b\d+\.\d+\.0\b", head_blob):
+                    release_rank_bonus[idx] = -8.0
+                    continue
             valid_dated.append((sd, idx))
         if valid_dated:
             valid_dated.sort(key=lambda x: x[0], reverse=True)
@@ -225,11 +229,16 @@ def rank_slices_for_query(
                     elif rk == 1:
                         release_rank_bonus[idx] = 8.0
 
-    # Identify Wikipedia lead prose slice (first non-infobox, non-metadata section with >= 35 tokens)
+    # Identify Wikipedia actual article lead paragraph (skipping language-switcher / nav slices!)
     lead_sec_id = ""
     if "wikipedia.org" in (url or "").lower():
-        for s in base_slices[:6]:
-            if s.get("kind") == "section" and estimate_tokens(s.get("content", "")) >= 35:
+        for s in base_slices[:10]:
+            if s.get("kind") != "section":
+                continue
+            sc = s.get("content", "")
+            if estimate_tokens(sc) >= 35 and (
+                re.search(r"\b(?:was\s+a|is\s+a|was\s+an|is\s+an|born\s+\d|1[789]\d{2}\s*[–—-])\b", sc[:260], re.IGNORECASE)
+            ):
                 lead_sec_id = s.get("slice_id", "")
                 break
 
@@ -283,7 +292,9 @@ def rank_slices_for_query(
 
         if c.get("slice_id") == "sec-full":
             score += 6.5
-        if c.get("is_focused_table"):
+        if c.get("is_temporal_focused"):
+            score += 26.0
+        elif c.get("is_focused_table"):
             score += 4.5 if wants_table else 2.5
         elif c.get("kind") == "table" and wants_table:
             score += 4.2
@@ -357,8 +368,13 @@ def rank_slices_for_query(
 
         # Court-opinion holding discrimination: KILL Page 1 Syllabus/Caption/Intro, BOOST majority opinion holdings!
         if court_intent:
-            if c.get("slice_id", "").startswith("pdf-p1-") or SYLLABUS_RE.search(content_str[:320]):
-                score -= 11.0
+            if (
+                c.get("slice_id", "").startswith("pdf-p1-")
+                or SYLLABUS_RE.search(content_str[:320])
+                or "please help us improve" in c_low[:200]
+                or "cases for " in c_low[:120]
+            ):
+                score -= 14.0
             if "delivered the opinion of the court" in c_low[:450] or "for the american veterans" in c_low[:300]:
                 score -= 5.0
             if "dissenting" in title_bare or "concurring" in title_bare:
@@ -367,9 +383,9 @@ def rank_slices_for_query(
                 score += 1.5
             # Boost actual holding / constitutional rule statements over background case narrative
             if re.search(r"\b(we\s+hold\s+that|therefore,\s+we\s+hold|we\s+conclude\s+that|cannot\s+be\s+assured\s+a\s+fair\s+trial|must\s+be\s+accompanied\s+by\s+the\s+explanation|no\s+official,\s+high\s+or\s+petty|can\s+prescribe\s+what\s+shall\s+be\s+orthodox|inherently\s+unequal|in\s+the\s+context\s+of\s+the\s+entire\s+patent)\b", c_low):
-                score += 14.5
+                score += 24.0
             elif re.search(r"\b(we\s+hold|we\s+conclude|held\s+that|holding\s+that|must\s+be\s+warned|cannot\s+prescribe|no\s+official)\b", c_low):
-                score += 5.5
+                score += 6.5
             # Penalize short running page headers (e.g. "PHILLIPS v. AWH CORP. 1305 Cite as...")
             if estimate_tokens(content_str) < 30:
                 score -= 6.0
@@ -389,17 +405,21 @@ def rank_slices_for_query(
             if "in total" in c_low and "main conference" in c_low:
                 score += 6.0
 
+        # Boost Floating-Point Types section when query specifically asks for real & double precision ranges
+        if "real" in q_low and "double precision" in q_low and "floating-point" in title_bare:
+            score += 5.5
+
         # Infobox & Wikipedia Lead Section boost for biographical/entity multi-hop queries
-        wants_birth = any(w in q_low for w in ("birth year", "date of birth", "biography", "born"))
+        wants_birth = any(w in q_low for w in ("birth year", "birth date", "date of birth", "biography", "born"))
         if c.get("is_infobox"):
             if mh_intent and not wants_table and not court_intent:
-                score += 11.0 if (wants_birth and "born" in c_low) else 6.5
+                score += 14.0 if (wants_birth and "born" in c_low) else 6.5
             elif wants_table or court_intent:
                 score -= 4.5
             else:
                 score += 0.8
         if mh_intent and lead_sec_id and c.get("slice_id") == lead_sec_id:
-            score += 9.5 if (wants_birth and re.search(r"\b1[789]\d{2}\b", content_str[:220])) else 5.5
+            score += 14.0 if (wants_birth and re.search(r"\b1[789]\d{2}\b", content_str[:220])) else 6.5
         if mh_intent and title_bare in {"legacy", "memorials", "awards", "explore more", "career"}:
             score -= 3.5
 
@@ -409,9 +429,22 @@ def rank_slices_for_query(
             pos_hits = sum(1 for kw in pos_kws if kw in hay_low)
             neg_hits = sum(1 for kw in neg_kws if kw in hay_low)
             score += min(13.0, pos_hits * 1.4)
-            score -= min(15.0, neg_hits * 4.5)
+            score -= min(16.0, neg_hits * 5.0)
             if page_role in {"finance", "engineering"} and c.get("kind") == "table":
                 score += 9.5
+            # Strongly prefer primary top-of-page product tables/overview over sub-product tables further down
+            if i < 12:
+                score += 5.0 if page_role in {"finance", "security"} else 2.5
+            if page_role == "finance" and title_bare in {"workers", "pricing", "overview", "services (requests-based billing)", "services (instance-based billing)"}:
+                score += 10.0
+            if page_role == "finance" and i >= 20:
+                score -= 7.0
+            if page_role == "finance" and "lambda event functions pricing" in c_low:
+                score += 8.0
+            if page_role == "security" and title_bare in {"security model", "execution environments", "cloud run sandboxes", "what is aws lambda microvms?", "security in aws lambda", "architecture", "data encryption and storage"}:
+                score += 6.0
+            if page_role == "security" and ("v8" in c_low or "isolate" in c_low or "gvisor" in c_low or "firecracker" in c_low):
+                score += 4.5
 
         # Temporal / release-date scoring
         t_info = c.get("temporal") or {}

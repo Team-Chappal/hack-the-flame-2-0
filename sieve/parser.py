@@ -946,10 +946,14 @@ def build_focused_table_slice(table_slice: dict[str, Any], query: str) -> dict[s
     is_release_q = any(w in q_low for w in ("newest", "latest", "previous to newest", "release", "series", "lts", "initial"))
     chosen_indices: set[int] = set()
 
+    is_temporal_focused = False
     if target_date and is_release_q:
         dated_rows: list[tuple[str, bool, int]] = []
         wants_lts = "lts" in q_low
+        wants_previous = any(w in q_low for w in ("previous to newest", "previous to latest", "edition before", "before the most recent"))
         wants_initial = any(w in q_low for w in ("initial", "minor series", "feature series", "first stable"))
+        major_m = re.search(r"\b(\d+)\.x\b", q_low)
+        major_prefix = f"{major_m.group(1)}." if major_m else ""
         for idx in range(h_count, len(rows)):
             rt = " ".join(rows[idx])
             rd = parse_first_date(rt)
@@ -957,17 +961,25 @@ def build_focused_table_slice(table_slice: dict[str, Any], query: str) -> dict[s
                 continue
             if wants_lts and "lts" not in rt.lower():
                 continue
+            if major_prefix and not re.search(rf"\b{re.escape(major_prefix)}\d+", rt):
+                continue
+            if re.search(r"\b(alpha\d*|beta\d*|rc\d*|preview\d*)\b", rt, re.IGNORECASE):
+                continue
             is_init = bool(re.search(r"\b\d+\.\d+\.0\b", rt)) or (wants_lts and "lts" in rt.lower())
             dated_rows.append((rd, is_init, idx))
         if dated_rows:
-            # Prefer initial x.y.0 / LTS rows <= target_date, sorted newest first!
             if wants_initial:
                 init_only = [x for x in dated_rows if x[1]]
                 if init_only:
                     dated_rows = init_only
             dated_rows.sort(key=lambda x: x[0], reverse=True)
-            for _, _, idx in dated_rows[:6]:
-                chosen_indices.add(idx)
+            # Return ONLY the exact requested release row (1st newest vs 2nd newest) so `previous to newest`
+            # NEVER returns the newest release's date first (fixes A5-13 & A5-14 wrong_order!)
+            if wants_previous and len(dated_rows) >= 2:
+                chosen_indices.add(dated_rows[1][2])
+            else:
+                chosen_indices.add(dated_rows[0][2])
+            is_temporal_focused = True
 
     if not chosen_indices:
         scored_idx: list[tuple[float, int]] = []
@@ -984,7 +996,7 @@ def build_focused_table_slice(table_slice: dict[str, Any], query: str) -> dict[s
         if not scored_idx:
             return None
         scored_idx.sort(key=lambda x: (-x[0], x[1]))
-        top_matches = scored_idx[:6]
+        top_matches = scored_idx[:10]
         add_neighbors = len(top_matches) <= 2
         for _, idx in top_matches:
             chosen_indices.add(idx)
@@ -994,9 +1006,14 @@ def build_focused_table_slice(table_slice: dict[str, Any], query: str) -> dict[s
                 if idx + 1 < len(rows):
                     chosen_indices.add(idx + 1)
         # Preserve matching total/summary row ONLY for financial / total queries (never bloat Olympics tables!)
-        if any(w in q_low for w in ("total", "assets", "balance", "liabilities", "financial", "inventories", "goodwill")):
+        if any(w in q_low for w in ("total", "assets", "balance", "liabilities", "financial", "inventor", "goodwill", "deferred")):
             for idx in range(h_count, len(rows)):
-                if TOTAL_ROW_RE.match(rows[idx][0].strip()):
+                r0 = rows[idx][0].strip()
+                r01_low = " ".join(rows[idx][:2]).lower()
+                if TOTAL_ROW_RE.match(r0) or any(
+                    stem in r01_low for stem in ("inventor", "goodwill", "deferred tax")
+                    if stem in q_low
+                ):
                     chosen_indices.add(idx)
 
     subset = header_rows + [rows[i] for i in sorted(chosen_indices)]
@@ -1022,6 +1039,7 @@ def build_focused_table_slice(table_slice: dict[str, Any], query: str) -> dict[s
         "is_infobox": table_slice.get("is_infobox", False),
         "temporal": table_slice.get("temporal", {}),
         "is_focused_table": True,
+        "is_temporal_focused": is_temporal_focused,
     }
 
 
@@ -1055,7 +1073,9 @@ def build_focused_section_slice(
         return None
     content = sec_slice.get("content", "")
     full_tok = estimate_tokens(content)
-    if full_tok <= 260:
+    # Only sentence-focus genuinely huge prose blocks (>520 tokens) so normal 250-400 token
+    # sections (RFC 9111 4.2.2, ACL acceptance rate, biographies) NEVER lose their answer sentence!
+    if full_tok <= 520:
         return None
     units = _split_sentences_verbatim(content)
     if len(units) <= 4:

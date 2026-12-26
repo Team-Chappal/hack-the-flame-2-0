@@ -84,6 +84,7 @@ from sieve.models import (
 )
 from sieve.parser import parse_document, resolve_slice_by_id
 from sieve.ranking import rank_slices_for_query
+from sieve.temporal import parse_first_date
 
 
 def handle_find(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -203,11 +204,12 @@ def handle_open(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         content = encoded[:MAX_OPEN_CONTENT_BYTES].decode("utf-8", errors="ignore")
         warnings.append(make_warning("partial", "Slice truncated to stay within 256 KiB response limit."))
 
+    slice_date = parse_first_date(f"{chosen.get('title', '')} {content[:360]}") or parsed.get("date")
     return 200, {
         "slice_id": chosen["slice_id"],
         "kind": chosen["kind"],
         "content": content,
-        "date": parsed.get("date"),
+        "date": slice_date,
         "warnings": warnings[:12],
     }
 
