@@ -475,7 +475,9 @@ def _parse_html_doc(doc: FetchedDoc) -> dict[str, Any]:
 
     def _should_prepend_heading(heading: str, content: str) -> bool:
         h = heading.strip().rstrip("#¶").strip()
-        if not h or len(h) < 3 or h == page_title or h.lower() in {"overview", "content", "document", "note"}:
+        if not h or len(h) < 3 or h.lower() in {"overview", "content", "document", "note"}:
+            return False
+        if h == page_title and not re.search(r"\b(?:20\d{2}-\d{2}-\d{2}|\d+\.\d+\.\d+)\b", h):
             return False
         return h.lower()[:40] not in content[:180].lower()
 
@@ -1141,10 +1143,23 @@ def resolve_slice_by_id(
     slice_id: str,
     query_hint: str = "",
 ) -> dict[str, Any] | None:
-    """Resolve an exact slice_id, stateless focused table ID (`tbl-N~r1,2,3`), or focused section (`sec-N~s0-3`)."""
+    """Resolve exact slice_id, stateless composite (`a+b`), focused table (`tbl-N~r...`), or section (`sec-N~s...`)."""
     for s in parsed["slices"]:
         if s["slice_id"] == slice_id:
             return s
+    # Stateless verbatim composite slice (e.g. `sec-2+tbl-5` or `tbl-4+sec-26`)
+    if "+" in slice_id:
+        part_ids = [p for p in slice_id.split("+") if p]
+        resolved_parts = [resolve_slice_by_id(parsed, pid, query_hint=query_hint) for pid in part_ids]
+        valid = [p for p in resolved_parts if p is not None and p.get("content")]
+        if valid:
+            primary = next((p for p in valid if p.get("kind") == "table"), valid[0])
+            combined = "\n\n".join(p["content"] for p in valid)
+            return {
+                **primary,
+                "slice_id": slice_id,
+                "content": combined,
+            }
     if "~s" in slice_id:
         base_id, span = slice_id.split("~s", 1)
         base = next((s for s in parsed["slices"] if s["slice_id"] == base_id), None)
