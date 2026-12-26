@@ -597,7 +597,7 @@ def rank_slices_for_query(
             if intro is not None:
                 composite_top = {
                     **t0,
-                    "slice_id": f"{intro['slice_id']}+{t0['slice_id']}",
+                    "slice_id": f"{intro['slice_id']}__{t0['slice_id']}",
                     "content": f"{intro['content']}\n\n{t0['content']}",
                 }
         elif page_role == "finance" and t0.get("kind") == "section" and t0_tok <= 360 and "$0." not in t0.get("content", ""):
@@ -651,7 +651,7 @@ def rank_slices_for_query(
             if len(rate_parts) > 1:
                 composite_top = {
                     **t0,
-                    "slice_id": "+".join(p["slice_id"] for p in rate_parts),
+                    "slice_id": "__".join(p["slice_id"] for p in rate_parts),
                     "content": "\n\n".join(p["content"] for p in rate_parts),
                 }
         elif page_role == "engineering" and t0.get("kind") == "table" and "quotas" in (url or "").lower() and t0_tok <= 550:
@@ -668,7 +668,7 @@ def rank_slices_for_query(
             if req_tbl is not None:
                 composite_top = {
                     **t0,
-                    "slice_id": f"{t0['slice_id']}+{req_tbl['slice_id']}",
+                    "slice_id": f"{t0['slice_id']}__{req_tbl['slice_id']}",
                     "content": f"{t0['content']}\n\n{req_tbl['content']}",
                 }
         elif page_role == "engineering" and t0.get("kind") == "table" and "account plan limits" in t0.get("title", "").lower() and t0_tok <= 260:
@@ -685,7 +685,7 @@ def rank_slices_for_query(
             if cpu_tbl is not None:
                 composite_top = {
                     **t0,
-                    "slice_id": f"{t0['slice_id']}+{cpu_tbl['slice_id']}",
+                    "slice_id": f"{t0['slice_id']}__{cpu_tbl['slice_id']}",
                     "content": f"{t0['content']}\n\n{cpu_tbl['content']}",
                 }
         elif page_role == "security" and t0_tok <= 480:
@@ -703,7 +703,7 @@ def rank_slices_for_query(
             if patch_sec is not None:
                 composite_top = {
                     **t0,
-                    "slice_id": f"{t0['slice_id']}+{patch_sec['slice_id']}",
+                    "slice_id": f"{t0['slice_id']}__{patch_sec['slice_id']}",
                     "content": f"{t0['content']}\n\n{patch_sec['content']}",
                 }
             elif "kms" not in t0_low and "encrypt" not in t0_low:
@@ -722,7 +722,7 @@ def rank_slices_for_query(
                     first_s, second_s = (enc_sec, t0) if "environment variables" in enc_sec.get("content", "").lower() else (t0, enc_sec)
                     composite_top = {
                         **t0,
-                        "slice_id": f"{first_s['slice_id']}+{second_s['slice_id']}",
+                        "slice_id": f"{first_s['slice_id']}__{second_s['slice_id']}",
                         "content": f"{first_s['content']}\n\n{second_s['content']}",
                     }
         elif (
@@ -744,7 +744,7 @@ def rank_slices_for_query(
             if ib is not None:
                 composite_top = {
                     **t0,
-                    "slice_id": f"{ib['slice_id']}+{t0['slice_id']}",
+                    "slice_id": f"{ib['slice_id']}__{t0['slice_id']}",
                     "content": f"{ib['content']}\n\n{t0['content']}",
                 }
         elif "accepted" in q_low and "papers" in q_low and t0.get("kind") == "section" and t0_tok <= 360:
@@ -753,7 +753,7 @@ def rank_slices_for_query(
             if nxt is not None and nxt.get("kind") == "section" and estimate_tokens(nxt.get("content", "")) <= 220:
                 composite_top = {
                     **t0,
-                    "slice_id": f"{t0['slice_id']}+{nxt['slice_id']}",
+                    "slice_id": f"{t0['slice_id']}__{nxt['slice_id']}",
                     "content": f"{t0['content']}\n\n{nxt['content']}",
                 }
             elif "acceptance rate" not in t0.get("content", "").lower():
@@ -770,7 +770,7 @@ def rank_slices_for_query(
                 if pct_sec is not None:
                     composite_top = {
                         **t0,
-                        "slice_id": f"{t0['slice_id']}+{pct_sec['slice_id']}",
+                        "slice_id": f"{t0['slice_id']}__{pct_sec['slice_id']}",
                         "content": f"{t0['content']}\n\n{pct_sec['content']}",
                     }
         elif wants_table and ("range" in q_low or "storage" in q_low) and t0.get("kind") == "table" and t0_tok <= 300:
@@ -804,7 +804,7 @@ def rank_slices_for_query(
             if len(extra_parts) > 1:
                 composite_top = {
                     **t0,
-                    "slice_id": "+".join(p["slice_id"] for p in extra_parts),
+                    "slice_id": "__".join(p["slice_id"] for p in extra_parts),
                     "content": "\n\n".join(p["content"] for p in extra_parts),
                 }
 

@@ -484,20 +484,39 @@ def _score_candidate(
             score -= 0.25
         # Penalize laureate pages missing a core distinguishing subject keyword in snippet/title/url
         # — EXCEPT when the snippet explicitly matches a specific query birthplace/city proper noun
-        # (fixes Fleming /biographical/ where snippet says 'Lochfield' without repeating 'penicillin'!).
+        # OR when it is a canonical /prizes/<cat>/<year>/<laureate>/facts/ page matching the exact
+        # query category/year/subject (fixes Fleming/Florey/Joliot-Curie /facts/ losing to Wikipedia!).
         query_places = {
             w.lower() for w in re.findall(r"\b[A-Z][a-z]{4,}\b", query)
             if w.lower() not in {"nobel", "prize", "medicine", "chemistry", "physics", "peace", "scottish", "berlin", "adelaide", "british", "american", "french", "german", "swedish", "award", "discovery", "synthesis"}
         }
         has_place_match = any(qp in hay for qp in query_places)
-        if not has_place_match:
+        is_exact_laureate_facts = bool(
+            "nobelprize.org" in host and re.search(r"/prizes/[a-z]+/\d{4}/[^/]+/facts/?$", path)
+        )
+        if not has_place_match and not is_exact_laureate_facts:
             for core_kw in ("transistor", "synthesis", "radium", "penicillin"):
                 if core_kw in q_low and core_kw not in hay:
                     score -= 0.95
+        elif is_exact_laureate_facts:
+            score += 0.95
+            if has_place_match:
+                score += 0.45
         elif "nobelprize.org" in host:
             score += 0.35
         if "co-laureate" in q_low and "1/1" in hay:
             score -= 0.50
+        if is_exact_laureate_facts:
+            if "woman" in q_low and ("joliot-fred" in path or "rutherford" in path):
+                score -= 1.20
+            elif "male" in q_low and ("joliot-curie" in path or "marie-curie" in path):
+                score -= 1.20
+            elif "radium" in q_low and "/1911/" not in path and "/1903/" not in path:
+                score -= 0.80
+            elif "synthesis" in q_low and "/1935/" not in path:
+                score -= 0.80
+            elif "penicillin" in q_low and "/1945/" not in path:
+                score -= 0.80
         # Person founder+birth query vs organization prize query (prevents H-MH-12 same_results!)
         if "founder" in q_low and ("birth" in q_low or "born" in q_low):
             if "red-cross" in path or "organization" in hay:

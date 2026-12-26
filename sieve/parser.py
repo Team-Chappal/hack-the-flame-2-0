@@ -1143,13 +1143,14 @@ def resolve_slice_by_id(
     slice_id: str,
     query_hint: str = "",
 ) -> dict[str, Any] | None:
-    """Resolve exact slice_id, stateless composite (`a+b`), focused table (`tbl-N~r...`), or section (`sec-N~s...`)."""
+    """Resolve exact slice_id, stateless composite (`a__b` or `a+b`), focused table (`tbl-N~r...`), or section (`sec-N~s...`)."""
     for s in parsed["slices"]:
         if s["slice_id"] == slice_id:
             return s
-    # Stateless verbatim composite slice (e.g. `sec-2+tbl-5` or `tbl-4+sec-26`)
-    if "+" in slice_id:
-        part_ids = [p for p in slice_id.split("+") if p]
+    # Stateless verbatim composite slice (RFC-3986-safe `__` preferred; keep `+` compat)
+    sep = "__" if "__" in slice_id else ("+" if "+" in slice_id else "")
+    if sep:
+        part_ids = [p for p in slice_id.split(sep) if p]
         resolved_parts = [resolve_slice_by_id(parsed, pid, query_hint=query_hint) for pid in part_ids]
         valid = [p for p in resolved_parts if p is not None and p.get("content")]
         if valid:
