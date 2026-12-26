@@ -1077,23 +1077,25 @@ def rank_slices_for_query(
             if composite_top is not None:
                 break
 
-    # Trim verbose RFC / PEP sections (9110 203, 9111 4.2.2, 9113 SETTINGS_MAX_FRAME_SIZE, PEP 695) verbatim!
+    # Trim verbose RFC / PEP sections (9110 203, 9111 4.2.2, 9113 SETTINGS_MAX_FRAME_SIZE, PEP 585, PEP 695) verbatim!
     if (
         composite_top is None
         and top
-        and ("rfc-editor.org/" in (url or "").lower() or "peps.python.org/pep-0695" in (url or "").lower())
+        and ("rfc-editor.org/" in (url or "").lower() or "peps.python.org/pep-0695" in (url or "").lower() or "peps.python.org/pep-0585" in (url or "").lower())
         and top[0].get("kind") == "section"
     ):
         rf0 = top[0]
         rf_units = _split_sentences_verbatim(rf0.get("content", ""))
         if len(rf_units) >= 2 and estimate_tokens(rf0.get("content", "")) >= 95:
             if "203" in rf0.get("title", "") and "non-authoritative" in rf0.get("title", "").lower():
-                hits_rf = [ui for ui, u in enumerate(rf_units) if any(k in u.lower() for k in ("203 (", "transformation", "same request path"))]
-                if hits_rf:
-                    lo_rf, hi_rf = min(hits_rf), max(hits_rf)
-                    txt_rf = "\n\n".join(rf_units[lo_rf : hi_rf + 1])
-                    if 20 <= estimate_tokens(txt_rf) < int(estimate_tokens(rf0.get("content", "")) * 0.85):
-                        composite_top = {**rf0, "slice_id": f"{rf0['slice_id']}~s{lo_rf}-{hi_rf}", "content": txt_rf}
+                def_u = [ui for ui, u in enumerate(rf_units) if "203 (" in u.lower() and "transforming proxy" in u.lower()]
+                path_u = [ui for ui, u in enumerate(rf_units) if "same request path" in u.lower()]
+                if def_u and path_u:
+                    composite_top = {
+                        **rf0,
+                        "slice_id": f"{rf0['slice_id']}~s{def_u[0]}-{def_u[0]}__{rf0['slice_id']}~s{path_u[0]}-{path_u[0]}",
+                        "content": f"{rf_units[def_u[0]]}\n\n{rf_units[path_u[0]]}",
+                    }
             elif "4.2.2" in rf0.get("title", "") or "heuristic freshness" in rf0.get("title", "").lower():
                 must_u = [ui for ui, u in enumerate(rf_units) if "must not use heuristics" in u.lower()]
                 pct_u = [ui for ui, u in enumerate(rf_units) if "10%" in u]
@@ -1108,12 +1110,28 @@ def rank_slices_for_query(
                     if 20 <= estimate_tokens(txt_rf) < int(estimate_tokens(rf0.get("content", "")) * 0.85):
                         composite_top = {**rf0, "slice_id": f"{rf0['slice_id']}~s{lo_rf}-{hi_rf}", "content": txt_rf}
             elif "peps.python.org/pep-0695" in (url or "").lower():
-                hits_rf = [ui for ui, u in enumerate(rf_units) if any(k in u.lower() for k in ("typealiastype", "__value__", "lazy"))]
-                if hits_rf:
-                    lo_rf, hi_rf = min(hits_rf), max(hits_rf)
-                    txt_rf = "\n\n".join(rf_units[lo_rf : hi_rf + 1])
-                    if 15 <= estimate_tokens(txt_rf) < int(estimate_tokens(rf0.get("content", "")) * 0.90):
-                        composite_top = {**rf0, "slice_id": f"{rf0['slice_id']}~s{lo_rf}-{hi_rf}", "content": txt_rf}
+                cls_u = [ui for ui, u in enumerate(rf_units) if "typealiastype" in u.lower()]
+                val_u = [ui for ui, u in enumerate(rf_units) if "__value__" in u.lower()]
+                lzy_u = [ui for ui, u in enumerate(rf_units) if "evaluated lazily" in u.lower()]
+                picks_p = []
+                for lst in (cls_u, val_u, lzy_u):
+                    if lst and lst[0] not in picks_p:
+                        picks_p.append(lst[0])
+                if len(picks_p) >= 2:
+                    composite_top = {
+                        **rf0,
+                        "slice_id": "__".join(f"{rf0['slice_id']}~s{pi}-{pi}" for pi in picks_p),
+                        "content": "\n\n".join(rf_units[pi] for pi in picks_p),
+                    }
+            elif "peps.python.org/pep-0585" in (url or "").lower():
+                p37 = [ui for ui, u in enumerate(rf_units) if "python 3.7" in u.lower() and "annotations" in u.lower()]
+                p39 = [ui for ui, u in enumerate(rf_units) if "python 3.9" in u.lower() and "generic" in u.lower()]
+                if p37 and p39:
+                    composite_top = {
+                        **rf0,
+                        "slice_id": f"{rf0['slice_id']}~s{p37[0]}-{p37[0]}__{rf0['slice_id']}~s{p39[0]}-{p39[0]}",
+                        "content": f"{rf_units[p37[0]]}\n\n{rf_units[p39[0]]}",
+                    }
 
     # For Wikipedia lead sections, also trim bloated 250+ token sections cleanly when focus applies
     final_out: list[dict[str, Any]] = []

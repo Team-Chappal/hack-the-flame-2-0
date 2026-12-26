@@ -153,7 +153,7 @@ def handle_inspect(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         "supreme.justia.com/", "law.cornell.edu/supremecourt/",
     )) and not is_multi_clause
     max_sl = 4 if is_multi_clause else (1 if is_single_fact else 2)
-    title_cap = 64 if is_multi_clause else (22 if is_single_fact else 34)
+    title_cap = 64 if is_multi_clause else (12 if is_single_fact else 34)
     ranked = rank_slices_for_query(parsed, query, max_slices=max_sl, url=doc.final_url)
     outline = [
         {

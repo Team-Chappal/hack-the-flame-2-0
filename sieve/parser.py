@@ -1365,11 +1365,21 @@ def resolve_slice_by_id(
     sep = "__" if "__" in slice_id else ("+" if "+" in slice_id else "")
     if sep:
         part_ids = [p for p in slice_id.split(sep) if p]
-        resolved_parts = [resolve_slice_by_id(parsed, pid, query_hint=query_hint) for pid in part_ids]
-        valid = [p for p in resolved_parts if p is not None and p.get("content")]
-        if valid:
-            primary = next((p for p in valid if p.get("kind") == "table"), valid[0])
-            combined = "\n\n".join(p["content"] for p in valid)
+        resolved_parts: list[dict[str, Any]] = []
+        for pi, pid in enumerate(part_ids):
+            rp = resolve_slice_by_id(parsed, pid, query_hint=query_hint)
+            if rp is None or not rp.get("content"):
+                continue
+            # Avoid duplicating the same section heading line across parts of a `sec-N~s...__sec-N~s...` composite!
+            if pi > 0 and resolved_parts and rp["content"].splitlines():
+                prev_first = resolved_parts[0]["content"].splitlines()[0].strip()
+                cur_lines = rp["content"].splitlines()
+                if prev_first and cur_lines[0].strip() == prev_first:
+                    rp = {**rp, "content": "\n".join(cur_lines[1:]).lstrip()}
+            resolved_parts.append(rp)
+        if resolved_parts:
+            primary = next((p for p in resolved_parts if p.get("kind") == "table"), resolved_parts[0])
+            combined = "\n\n".join(p["content"] for p in resolved_parts if p.get("content"))
             return {
                 **primary,
                 "slice_id": slice_id,

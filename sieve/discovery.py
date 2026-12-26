@@ -1748,10 +1748,10 @@ def _discover_open_web(
                 s,
                 {
                     "url": it["url"],
-                    "title": truncate_chars(it.get("title") or it["url"], 26),
+                    "title": truncate_chars(it.get("title") or it["url"], 14),
                     "date": it.get("date"),
                     "trust": trust,
-                    "why": "ok",
+                    "why": "",
                 },
             )
         )
