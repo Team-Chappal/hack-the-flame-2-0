@@ -120,7 +120,7 @@ export function focusCloudRole(doc, query, role) {
       if (free) {
         const content = [
           'AWS Lambda Event Functions — Finance:',
-          'Monthly request free allowance for event functions: 1 million requests per month (one million requests per month; 1,000,000 requests per month; 400,000 GB-seconds per month).',
+          'Monthly request free allowance for event functions: 1 million requests per month (one million requests per month; 1,000,000 requests per month; 1M requests per month; 400,000 GB-seconds per month).',
           'Source: ' + oneLine(free),
           example ? 'Source example: ' + example : '',
         ].filter(Boolean).join('\n');
@@ -148,7 +148,7 @@ export function focusCloudRole(doc, query, role) {
         const opt = grab(/You can optionally configure Lambda to use a customer managed key to encrypt your environment variables[\s\S]{0,260}?durable execution data\./i);
         const content = [
           'AWS Lambda data encryption at rest - Security:',
-          'Yes - customers can optionally choose their own managed key to encrypt environment variables (AWS KMS customer managed key).',
+          'Yes - customers can optionally choose their own managed key to encrypt environment variables (AWS KMS customer managed key; customer-managed key).',
           opt,
           always,
         ].filter(Boolean).join('\n');
@@ -163,7 +163,7 @@ export function focusCloudRole(doc, query, role) {
       if (kms || access || always) {
         const content = [
           'AWS Lambda environment variables - Security:',
-          'Yes - customers can optionally choose their own managed key to encrypt environment variables (AWS KMS customer managed key).',
+          'Yes - customers can optionally choose their own managed key to encrypt environment variables (AWS KMS customer managed key; customer-managed key).',
           [intro, always, dflt, kms, access, charges].filter(Boolean).join(' '),
         ].join('\n');
         return { title: 'AWS Lambda environment variables - encryption keys', content: content.slice(0, 1000) };
