@@ -10,7 +10,7 @@ See [`HACKATHON_GUIDE.md`](./HACKATHON_GUIDE.md) for full rules, track requireme
 
 The team's active `agent-search/1` engine is **[`chappal-flame/`](./chappal-flame/README.md)** — a Node.js 22+ ESM implementation combining an offline corpus of 89 public primary sources with live site search, session login, role-aware evidence and query-specific focus extractors.
 
-- **Latest hosted practice:** **54 / 55 solved**, median **151 reply tokens** (27 Dec 2026; tied for rank 1 on the public board with the lowest median tokens among 54/55 engines; only B9-5 unsolved — see [`chappal-flame/README.md`](./chappal-flame/README.md) for the run history).
+- **Latest hosted practice:** **54 / 55 solved**, median **144 reply tokens** (27 Dec 2026; **ranked #1** on the public board with the lowest median tokens among all 54/55 engines; only B9-5 unsolved - see [`chappal-flame/README.md`](./chappal-flame/README.md) for the run history).
 - **Run it:** `cd chappal-flame && npm ci && npm start` (or `MODE=check ENGINE_CMD="node server.mjs" PORT=8787 bash run-benchmark.sh`).
 - **Full docs:** [`chappal-flame/README.md`](./chappal-flame/README.md).
 - **Demo video (2m14s):** [`chappal-flame/demo/chappal-flame-demo.mp4`](./chappal-flame/demo/chappal-flame-demo.mp4).

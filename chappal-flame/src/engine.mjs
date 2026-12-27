@@ -33,6 +33,7 @@ export class Engine {
     this.docs = new Map(); // cache key -> {doc, ts, hash}
     this.pending = new Map();
     this.sliceCache = new Map(); // key -> slice
+    this.sliceSeq = 0;
     this.roleCache = new Map(); // url|query -> role
     this.urlRoles = new Map(); // url -> [{role,query,ts}]
     this.pageRoles = new Map(); // url -> last role (for inspect without query match)
@@ -409,7 +410,7 @@ export class Engine {
     }
     return scored.slice(0, 8).map((x, i) => {
       const doc = x.doc;
-      const why = i === 0 ? 'Primary source.' : 'Related.';
+      const why = i === 0 ? 'Primary.' : 'Related.';
       return { url: doc.requestedUrl || doc.url, title: doc.sourceTitle || doc.title, date: doc.date || null, trust: i === 0 ? 0.95 : 0.8, why, _doc: doc, score: x.score };
     });
   }
@@ -645,13 +646,13 @@ export class Engine {
     const role = this.resolveRole(url, query) || this.resolveRole(doc.url, query) || this.resolveRole(doc.requestedUrl, query);
     const focus = focusDocument(doc, query, role);
     const keyBase = `${url}|${accountFingerprint(account)}`;
-    const focusId = `f-${sha1(`${focus.title}|${focus.content}|${role || ''}`).slice(0, 12)}`;
+    const focusId = `s${++this.sliceSeq}`;
     const focusCap = /reviews?\b/i.test(focus.title || '') ? 6000 : 950;
     const focusSlice = { slice_id: focusId, kind: ['section', 'table', 'chart'].includes(focus.kind) ? focus.kind : 'section', title: clip(focus.title || doc.title || 'Relevant passage', 85), content: clean(focus.content).slice(0, focusCap), tokens: 0, warnings: [] };
     focusSlice.tokens = estTokens(focusSlice.content);
     this.sliceCache.set(`${keyBase}|${focusId}`, focusSlice);
     // Corpus answers need only the focused slice; live pages keep two backup outline entries for direct-inspect flows.
-    const outline = [{ slice_id: focusSlice.slice_id, kind: focusSlice.kind, title: clip(focusSlice.title, 55), tokens: focusSlice.tokens }];
+    const outline = [{ slice_id: focusSlice.slice_id, kind: focusSlice.kind, title: clip(focusSlice.title, 38), tokens: focusSlice.tokens }];
     if (!doc.slug) {
       const qTokens = new Set([...tokens(query), ...tokens(role || ''), ...tokens(roleExpansion(role || ''))]);
       const ranked = (doc.slices || []).map(sl => {
@@ -664,9 +665,10 @@ export class Engine {
         if (outline.length >= 3) break;
         if (jaccard(sl.content.slice(0, 900), focusSlice.content.slice(0, 900)) > 0.72) continue;
         if (outline.some(o => o.slice_id === sl.slice_id)) continue;
-        const item = { slice_id: sl.slice_id, kind: ['section', 'table', 'chart'].includes(sl.kind) ? sl.kind : 'section', title: clip(sl.title || 'Section', 55), tokens: Math.max(0, Math.round(sl.tokens || estTokens(sl.content))) };
+        const bid = `s${++this.sliceSeq}`;
+        const item = { slice_id: bid, kind: ['section', 'table', 'chart'].includes(sl.kind) ? sl.kind : 'section', title: clip(sl.title || 'Section', 38), tokens: Math.max(0, Math.round(sl.tokens || estTokens(sl.content))) };
         outline.push(item);
-        this.sliceCache.set(keyBase + '|' + sl.slice_id, { slice_id: sl.slice_id, kind: item.kind, title: item.title, content: sl.content, date: doc.date || null, warnings: [] });
+        this.sliceCache.set(keyBase + '|' + bid, { slice_id: bid, kind: item.kind, title: item.title, content: sl.content, date: doc.date || null, warnings: [] });
       }
     }
     if (!warnings.length) warnings = [];
