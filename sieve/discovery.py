@@ -609,6 +609,14 @@ def _score_candidate(
     if "wikipedia.org" in host and any(w in q_low for w in ("biography", "birth year", "birth date", "date of birth", "namesake", "founded", "opened", "opening", "dedicated", "dedication", "launch year", "nobel")):
         if not role_facets.get("boost"):
             score += 0.35
+    if "census" in q_low and "wikipedia.org" in host:
+        c_yr_m = re.search(r"\b((?:19|20)\d{2})\b", q_low)
+        if c_yr_m:
+            cy = c_yr_m.group(1)
+            if f"/{cy}_" in path and "census" in path:
+                score += 0.95
+            elif "population_of_" in path and "_by_" in path:
+                score -= 0.65
     if "distributedmuseum." in host:
         score -= 0.25
 
@@ -1660,6 +1668,12 @@ def _discover_open_web(
         if ENCYCLOPEDIC_RE.search(query) and not role:
             concise = _concise_wiki_topic(query)
             futures.append(ex.submit(_search_wikipedia, concise or query, 4))
+            if "census" in q_low:
+                cy_m = re.search(r"\b((?:19|20)\d{2})\b", q_low)
+                if cy_m and "canadian" in q_low:
+                    futures.append(ex.submit(_search_wikipedia, f"{cy_m.group(1)} Canadian census", 2))
+                elif cy_m and "united states" in q_low:
+                    futures.append(ex.submit(_search_wikipedia, f"{cy_m.group(1)} United States census", 2))
         try:
             for fut in concurrent.futures.as_completed(futures, timeout=9.0):
                 try:
