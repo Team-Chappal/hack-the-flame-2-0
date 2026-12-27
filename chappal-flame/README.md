@@ -31,6 +31,7 @@ Hosted practice runs (same team identity, one practice run each):
 | 16 | **54 / 55** | **151** | Selective outlines (1 entry for corpus, 3 for live pages), compact RFC/PEP extracts. Only B9-5 remains unsolved (no public engine has solved it) |
 | 17 | **54 / 55** | **148** | Short sequential slice IDs (`s1`, `s2`, ...) cut reply tokens further; B9-5 dual-result experiment did not change the grade |
 | 18 | **54 / 55** | **144** | Shorter find reasons and outline titles; ranked #1 on the public board with the lowest median tokens among all 54/55 engines |
+| 19 | **54 / 55** | **136** | Compact slice ids, outline titles, titles and trust values cut median reply tokens further; rank #1 |
 
 The final (one-shot) run is untouched. Practice handles, private URLs and traces are never committed.
 

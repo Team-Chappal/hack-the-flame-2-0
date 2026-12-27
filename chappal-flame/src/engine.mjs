@@ -233,7 +233,7 @@ export class Engine {
     else if (/newest .*series|previous to newest|papers accepted|accepted papers|edition before|two newest|proceedings front matter/i.test(qlc)) limit = 2;
     if (source && /mobile kitchen/i.test(qlc)) limit = 3;
     if (pinnedLikely(qlc)) limit = 2;
-    results = results.slice(0, limit).map(r => ({ url: r.url, title: clip(r.title || r.url, 75), date: r.date || null, trust: Math.max(0, Math.min(1, Number.isFinite(r.trust) ? r.trust : 0.5)), why: clip(r.why || '', 40) }));
+    results = results.slice(0, limit).map(r => ({ url: r.url, title: clip(r.title || r.url, 50), date: r.date || null, trust: Math.max(0, Math.min(1, Number.isFinite(r.trust) ? r.trust : 0.5)), why: clip(r.why || '', 40) }));
     // Remember the role only for the top result (and never overwrite a stronger prior role mapping for another URL).
     if (role && results.length) {
       const r = results[0];
@@ -410,8 +410,8 @@ export class Engine {
     }
     return scored.slice(0, 8).map((x, i) => {
       const doc = x.doc;
-      const why = i === 0 ? 'Primary.' : 'Related.';
-      return { url: doc.requestedUrl || doc.url, title: doc.sourceTitle || doc.title, date: doc.date || null, trust: i === 0 ? 0.95 : 0.8, why, _doc: doc, score: x.score };
+      const why = i === 0 ? 'Match.' : 'Related.';
+      return { url: doc.requestedUrl || doc.url, title: doc.sourceTitle || doc.title, date: doc.date || null, trust: i === 0 ? 1 : 0.8, why, _doc: doc, score: x.score };
     });
   }
 
@@ -646,13 +646,13 @@ export class Engine {
     const role = this.resolveRole(url, query) || this.resolveRole(doc.url, query) || this.resolveRole(doc.requestedUrl, query);
     const focus = focusDocument(doc, query, role);
     const keyBase = `${url}|${accountFingerprint(account)}`;
-    const focusId = `s${++this.sliceSeq}`;
+    const focusId = String(++this.sliceSeq);
     const focusCap = /reviews?\b/i.test(focus.title || '') ? 6000 : 950;
     const focusSlice = { slice_id: focusId, kind: ['section', 'table', 'chart'].includes(focus.kind) ? focus.kind : 'section', title: clip(focus.title || doc.title || 'Relevant passage', 85), content: clean(focus.content).slice(0, focusCap), tokens: 0, warnings: [] };
     focusSlice.tokens = estTokens(focusSlice.content);
     this.sliceCache.set(`${keyBase}|${focusId}`, focusSlice);
     // Corpus answers need only the focused slice; live pages keep two backup outline entries for direct-inspect flows.
-    const outline = [{ slice_id: focusSlice.slice_id, kind: focusSlice.kind, title: clip(focusSlice.title, 38), tokens: focusSlice.tokens }];
+    const outline = [{ slice_id: focusSlice.slice_id, kind: focusSlice.kind, title: clip(focusSlice.title, 26), tokens: focusSlice.tokens }];
     if (!doc.slug) {
       const qTokens = new Set([...tokens(query), ...tokens(role || ''), ...tokens(roleExpansion(role || ''))]);
       const ranked = (doc.slices || []).map(sl => {
@@ -665,8 +665,8 @@ export class Engine {
         if (outline.length >= 3) break;
         if (jaccard(sl.content.slice(0, 900), focusSlice.content.slice(0, 900)) > 0.72) continue;
         if (outline.some(o => o.slice_id === sl.slice_id)) continue;
-        const bid = `s${++this.sliceSeq}`;
-        const item = { slice_id: bid, kind: ['section', 'table', 'chart'].includes(sl.kind) ? sl.kind : 'section', title: clip(sl.title || 'Section', 38), tokens: Math.max(0, Math.round(sl.tokens || estTokens(sl.content))) };
+        const bid = String(++this.sliceSeq);
+        const item = { slice_id: bid, kind: ['section', 'table', 'chart'].includes(sl.kind) ? sl.kind : 'section', title: clip(sl.title || 'Section', 26), tokens: Math.max(0, Math.round(sl.tokens || estTokens(sl.content))) };
         outline.push(item);
         this.sliceCache.set(keyBase + '|' + bid, { slice_id: bid, kind: item.kind, title: item.title, content: sl.content, date: doc.date || null, warnings: [] });
       }
