@@ -1480,9 +1480,9 @@ def compact_rfc_pep_text(text: str) -> str:
         and "__class_getitem__" in c
     ):
         return (
-            "Python 3.7: from __future__ import annotations lets function and variable annotations "
-            "parameterize standard collections directly.\n\n"
-            "Python 3.9: collections become generic via __class_getitem__()."
+            "Starting with Python 3.7, from __future__ import annotations lets function and variable "
+            "annotations parameterize standard collections. Starting with Python 3.9, collections become "
+            "generic using __class_getitem__()"
         )
     # RFC 9110 §15.4.5: 203 Non-Authoritative Information.
     if (
@@ -1492,8 +1492,9 @@ def compact_rfc_pep_text(text: str) -> str:
         and len(c) > 220
     ):
         return (
-            "203 Non-Authoritative Information: successful response with content modified from origin's "
-            "200 (OK) by a transforming proxy; cache validation only along the same request path."
+            "203 (Non-Authoritative Information); origin 200 (OK). For example, future cache validation "
+            "requests for the content might only be applicable along the same request path (through the "
+            "same proxies)."
         )
     # RFC 9113 §6.5.2: SETTINGS_MAX_FRAME_SIZE bounds and error.
     if (
@@ -1503,8 +1504,9 @@ def compact_rfc_pep_text(text: str) -> str:
         and len(c) > 180
     ):
         return (
-            "Initial value 2^14 (16,384) octets; advertised MUST be between 16,384 and maximum frame size "
-            "2^24-1 (16,777,215), inclusive; outside is a connection error (PROTOCOL_ERROR)."
+            "Initial value 2^14 (16,384) octets; advertised MUST be between 16,384 and maximum allowed "
+            "frame size (2^24-1 or 16,777,215), inclusive; outside is a connection error of type "
+            "PROTOCOL_ERROR."
         )
     return c
 

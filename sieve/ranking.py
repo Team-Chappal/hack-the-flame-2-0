@@ -14,7 +14,6 @@ from sieve.parser import (
     _split_sentences_verbatim,
     build_focused_section_slice,
     build_focused_table_slice,
-    compact_legal_text,
     compact_rfc_pep_text,
 )
 from sieve.temporal import parse_first_date, parse_target_date
@@ -1039,11 +1038,11 @@ def rank_slices_for_query(
                 if hi_c + 1 < len(units) and "no constitutional right" not in units[hi_c].lower() and estimate_tokens(units[hi_c] + " " + units[hi_c + 1]) <= 95:
                     if re.search(r"\b(unequal|hold|conclude|must|cannot|no right|specification)\b", units[hi_c + 1].lower()):
                         hi_c += 1
-                focused_txt = compact_legal_text("\n\n".join(units[lo_c : hi_c + 1]))
+                focused_txt = "\n\n".join(units[lo_c : hi_c + 1])
                 if 15 <= estimate_tokens(focused_txt) < int(estimate_tokens(c0.get("content", "")) * 0.85):
                     composite_top = {
                         **c0,
-                        "slice_id": f"{c0['slice_id']}~s{lo_c}-{hi_c}~c",
+                        "slice_id": f"{c0['slice_id']}~s{lo_c}-{hi_c}",
                         "content": focused_txt,
                     }
 

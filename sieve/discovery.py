@@ -1289,6 +1289,11 @@ def _dedupe_ranked_urls(scored: list[tuple[float, dict[str, Any]]]) -> list[tupl
 
     for sc, item in scored:
         u = item["url"]
+        # Canonicalize RFC inline-errata pages to the canonical RFC HTML page.
+        err_m = re.match(r"^(https?://(?:www\.)?rfc-editor\.org)/rfc/inline-errata/(rfc\d{3,5}\.html)$", u, re.IGNORECASE)
+        if err_m:
+            u = f"{err_m.group(1)}/rfc/{err_m.group(2)}"
+            item["url"] = u
         p = urllib.parse.urlparse(u)
         host = (p.hostname or "").lower().removeprefix("www.")
         path = (p.path or "/").rstrip("/") or "/"
