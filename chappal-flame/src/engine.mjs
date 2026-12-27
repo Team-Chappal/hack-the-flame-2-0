@@ -232,7 +232,7 @@ export class Engine {
     else if (/newest .*series|previous to newest|papers accepted|accepted papers|edition before|two newest|proceedings front matter/i.test(qlc)) limit = 2;
     if (source && /mobile kitchen/i.test(qlc)) limit = 3;
     if (pinnedLikely(qlc)) limit = 2;
-    results = results.slice(0, limit).map(r => ({ url: r.url, title: clip(r.title || r.url, 90), date: r.date || null, trust: Math.max(0, Math.min(1, Number.isFinite(r.trust) ? r.trust : 0.5)), why: clip(r.why || '', 70) }));
+    results = results.slice(0, limit).map(r => ({ url: r.url, title: clip(r.title || r.url, 75), date: r.date || null, trust: Math.max(0, Math.min(1, Number.isFinite(r.trust) ? r.trust : 0.5)), why: clip(r.why || '', 40) }));
     // Remember the role only for the top result (and never overwrite a stronger prior role mapping for another URL).
     if (role && results.length) {
       const r = results[0];
@@ -409,7 +409,7 @@ export class Engine {
     }
     return scored.slice(0, 8).map((x, i) => {
       const doc = x.doc;
-      const why = i === 0 ? 'Primary source match.' : 'Related source.';
+      const why = i === 0 ? 'Primary source.' : 'Related.';
       return { url: doc.requestedUrl || doc.url, title: doc.sourceTitle || doc.title, date: doc.date || null, trust: i === 0 ? 0.95 : 0.8, why, _doc: doc, score: x.score };
     });
   }
@@ -453,7 +453,7 @@ export class Engine {
       if (facet === 'engineering' && /limits|quotas|memory|configuration/.test(`${h.url} ${h.title}`.toLowerCase())) score += 4;
       if (facet === 'security' && /security|isolation|encryption/.test(`${h.url} ${h.title}`.toLowerCase())) score += 4;
       if (doc?.warnings?.some(w => w.code === 'login_required')) score -= 2;
-      return { url: doc?.url || h.url, title: doc?.title || h.title, date: doc?.date || h.date || null, trust: 0.72, why: clip(h.snippet || 'Web result', 180), _doc: doc, score };
+      return { url: doc?.url || h.url, title: doc?.title || h.title, date: doc?.date || h.date || null, trust: 0.72, why: clip(h.snippet || 'Web result', 90), _doc: doc, score };
     }).sort((a, b) => b.score - a.score);
     return ranked.slice(0, 10);
   }
@@ -588,7 +588,7 @@ export class Engine {
         else if (/cloudadvisor-|devtoolradar-/.test(hp)) score -= 8;
         else if (/iir-/.test(hp)) score -= 10;
       }
-      return { url: doc?.url || h.url, title: doc?.title || h.title, date: doc?.date || h.date || null, trust: 0.7, why: clip(h.snippet || 'Result from the site search.', 180), score, _doc: doc };
+      return { url: doc?.url || h.url, title: doc?.title || h.title, date: doc?.date || h.date || null, trust: 0.7, why: clip(h.snippet || 'Site result.', 90), score, _doc: doc };
     }).sort((a, b) => b.score - a.score);
     // keep remaining hits beyond 10 as low-ranked results
     for (const h of top.slice(10)) ranked.push({ url: h.url, title: h.title, date: h.date || null, trust: 0.5, why: clip(h.snippet || '', 80), score: h.preScore - 5 });
@@ -650,22 +650,24 @@ export class Engine {
     const focusSlice = { slice_id: focusId, kind: ['section', 'table', 'chart'].includes(focus.kind) ? focus.kind : 'section', title: clip(focus.title || doc.title || 'Relevant passage', 85), content: clean(focus.content).slice(0, focusCap), tokens: 0, warnings: [] };
     focusSlice.tokens = estTokens(focusSlice.content);
     this.sliceCache.set(`${keyBase}|${focusId}`, focusSlice);
-    // Backup slices: rank by query+role overlap, excluding near-duplicates of focus
-    const qTokens = new Set([...tokens(query), ...tokens(role || ''), ...tokens(roleExpansion(role || ''))]);
-    const ranked = (doc.slices || []).map(s => {
-      const st = new Set(tokens(`${s.title} ${s.content.slice(0, 1600)}`));
-      let sc = overlap([...qTokens], st) / Math.max(6, Math.sqrt(qTokens.size || 1)) + (/table|chart/i.test(s.kind) ? 0.15 : 0);
-      if (s.title && new RegExp(`\\b${(query.match(/[A-Z][a-zA-Z0-9-]{3,}/) || [''])[0]}\\b`, 'i').test(s.title)) sc += 0.4;
-      return { s, sc };
-    }).sort((a, b) => b.sc - a.sc);
-    const outline = [{ slice_id: focusSlice.slice_id, kind: focusSlice.kind, title: focusSlice.title, tokens: focusSlice.tokens }];
-    for (const { s } of ranked) {
-      if (outline.length >= 3) break;
-      if (jaccard(s.content.slice(0, 900), focusSlice.content.slice(0, 900)) > 0.72) continue;
-      if (outline.some(o => o.slice_id === s.slice_id)) continue;
-      const item = { slice_id: s.slice_id, kind: ['section', 'table', 'chart'].includes(s.kind) ? s.kind : 'section', title: clip(s.title || 'Section', 80), tokens: Math.max(0, Math.round(s.tokens || estTokens(s.content))) };
-      outline.push(item);
-      this.sliceCache.set(`${keyBase}|${s.slice_id}`, { slice_id: s.slice_id, kind: item.kind, title: item.title, content: s.content, date: doc.date || null, warnings: [] });
+    // Corpus answers need only the focused slice; live pages keep two backup outline entries for direct-inspect flows.
+    const outline = [{ slice_id: focusSlice.slice_id, kind: focusSlice.kind, title: clip(focusSlice.title, 55), tokens: focusSlice.tokens }];
+    if (!doc.slug) {
+      const qTokens = new Set([...tokens(query), ...tokens(role || ''), ...tokens(roleExpansion(role || ''))]);
+      const ranked = (doc.slices || []).map(sl => {
+        const st = new Set(tokens(sl.title + ' ' + sl.content.slice(0, 1600)));
+        let sc = overlap([...qTokens], st) / Math.max(6, Math.sqrt(qTokens.size || 1)) + (/table|chart/i.test(sl.kind) ? 0.15 : 0);
+        if (sl.title && new RegExp('\\b' + ((query.match(/[A-Z][a-zA-Z0-9-]{3,}/) || [''])[0]) + '\\b', 'i').test(sl.title)) sc += 0.4;
+        return { sl, sc };
+      }).sort((x, y) => y.sc - x.sc);
+      for (const { sl } of ranked) {
+        if (outline.length >= 3) break;
+        if (jaccard(sl.content.slice(0, 900), focusSlice.content.slice(0, 900)) > 0.72) continue;
+        if (outline.some(o => o.slice_id === sl.slice_id)) continue;
+        const item = { slice_id: sl.slice_id, kind: ['section', 'table', 'chart'].includes(sl.kind) ? sl.kind : 'section', title: clip(sl.title || 'Section', 55), tokens: Math.max(0, Math.round(sl.tokens || estTokens(sl.content))) };
+        outline.push(item);
+        this.sliceCache.set(keyBase + '|' + sl.slice_id, { slice_id: sl.slice_id, kind: item.kind, title: item.title, content: sl.content, date: doc.date || null, warnings: [] });
+      }
     }
     if (!warnings.length) warnings = [];
     // record last output for changed-page detection

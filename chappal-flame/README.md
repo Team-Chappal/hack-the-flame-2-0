@@ -24,7 +24,9 @@ Hosted practice runs (same team identity, one practice run each):
 | 9 | 53 / 55 | 218 | B3-1 fixed: all 25 genuine reviews returned, planted notice excluded |
 | 10–11 | 53 / 55 | 218 | H-MH-07 passage/source experiments |
 | 12 | **54 / 55** | **222** | H-MH-07 solved: three Wikipedia articles first + concise answer summary |
-| 13–14 | **54 / 55** | **222** | B9-5 variants tested; added AWS Lambda at-rest encryption page (89th source). Only B9-5 remains unsolved (no public engine has solved it) |
+| 13–14 | **54 / 55** | **222** | B9-5 variants tested; added AWS Lambda at-rest encryption page (89th source) |
+| 15 | 52 / 55 | 146 | Token experiment: removed backup outline entries globally (regressed A2-16 and B4-1) |
+| 16 | **54 / 55** | **151** | Selective outlines (1 entry for corpus, 3 for live pages), compact RFC/PEP extracts. Only B9-5 remains unsolved (no public engine has solved it) |
 
 The final (one-shot) run is untouched. Practice handles, private URLs and traces are never committed.
 

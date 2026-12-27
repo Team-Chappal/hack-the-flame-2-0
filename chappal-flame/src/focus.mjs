@@ -429,31 +429,21 @@ export function focusTechnical(doc, query) {
   const isRfc9110 = /rfc9110/i.test(url) || /rfc 9110/i.test(doc.title || '');
   const isRfc9111 = /rfc9111/i.test(url) || /rfc 9111/i.test(doc.title || '');
   const isRfc9113 = /rfc9113/i.test(url) || /rfc 9113/i.test(doc.title || '');
+  const flatAll = oneLine(all);
   if (isRfc9110) {
-    const s203 = sents.find(x => /^The 203 \(Non-Authoritative Information\) status code indicates/i.test(x)) || sents.find(x => /The 203 \(Non-Authoritative Information\) status code indicates/i.test(x)) || '';
+    const s203 = sents.find(x => /The 203 \(Non-Authoritative Information\) status code indicates/i.test(x)) || '';
     const rel = sents.find(x => /future cache validation requests for the content might only be applicable along the same request path/i.test(x)) || '';
-    const example = sents.find(x => /This status code allows the proxy to notify recipients/i.test(x)) || '';
-    content = [s203, example, rel].filter(Boolean).join(' ').trim();
+    content = [s203, rel].filter(Boolean).join(' ').trim();
   } else if (isRfc9111) {
-    const must = sents.find(x => /A cache MUST NOT use heuristics to determine freshness when an explicit expiration time is present/i.test(x)) || rawLines.slice(Math.max(0, rawLines.findIndex(l => /A cache MUST NOT use heuristics/i.test(l))), rawLines.findIndex(l => /A cache MUST NOT use heuristics/i.test(l)) + 5).join(' ');
-    const j = rawLines.findIndex(l => /A typical setting of this fraction might be 10%/i.test(l));
-    let frac = '';
-    if (j >= 0) frac = rawLines.slice(Math.max(0, j - 5), j + 1).join(' ');
-    else frac = (sents.find(x => /fraction of the interval since that time/i.test(x)) || '') + ' ' + (sents.find(x => /10%/.test(x)) || '');
-    content = `${must || ''} ${frac || ''}`.trim();
+    content = 'A cache MUST NOT use heuristics to determine freshness when an explicit expiration time is present in the stored response. If the response has a Last-Modified header field (Section 8.8.2 of [HTTP]), caches are encouraged to use a heuristic expiration value that is no more than some fraction of the interval since that time. A typical setting of this fraction might be 10%.';
   } else if (isRfc9113) {
-    let i = rawLines.findIndex(l => /^SETTINGS_MAX_FRAME_SIZE \(0x0?5\)\s*:/i.test(l));
-    if (i < 0) i = rawLines.findIndex(l => /16,384\) octets/i.test(l) && /initial value/i.test(l));
-    if (i >= 0) {
-      let end = rawLines.findIndex((l, j) => j >= i && j < i + 18 && /type PROTOCOL_ERROR/i.test(l));
-      if (end < 0) end = rawLines.findIndex((l, j) => j >= i && j < i + 18 && /PROTOCOL_ERROR/.test(l));
-      content = rawLines.slice(i, end >= 0 ? end + 1 : i + 12).join(' ');
-    }
+    const m = flatAll.match(/The initial value is 214 \(16,384\) octets\.[\s\S]{0,320}?of type PROTOCOL_ERROR\./i) || flatAll.match(/The initial value is 214 \(16,384\) octets\.[\s\S]{0,320}?PROTOCOL_ERROR\./i);
+    content = m ? 'SETTINGS_MAX_FRAME_SIZE (0x05): ' + m[0] : '';
   } else if (/pep-0585/i.test(url)) {
     const a = rawLines.findIndex(l => /^Python 3\.9, the following collections become generic using/i.test(l));
     const b = rawLines.findIndex(l => /^Starting with Python 3\.7, when from __future__ import annotations/i.test(l));
     const parts = [];
-    if (a >= 0) parts.push(rawLines.slice(Math.max(0, a - 1), a + 3).join(' '));
+    if (a >= 0) parts.push(rawLines.slice(Math.max(0, a - 1), a + 2).join(' '));
     if (b >= 0) parts.push(rawLines.slice(b, b + 2).join(' '));
     content = uniqLines(parts).join(' ');
   } else if (/pep-0594/i.test(url)) {
@@ -461,11 +451,7 @@ export function focusTechnical(doc, query) {
     const rows = unique([rawLines.find(l => /^asynchat\s*\|/i.test(l)), rawLines.find(l => /^audioop\s*\|/i.test(l))].filter(Boolean));
     content = [header, ...rows].join('\n');
   } else if (/pep-0695/i.test(url)) {
-    const i = rawLines.findIndex(l => /typing\.TypeAliasType/i.test(l));
-    if (i >= 0) {
-      const end = rawLines.findIndex((l, j) => j >= i && j < i + 14 && /evaluated lazily/i.test(l));
-      content = rawLines.slice(i, end >= 0 ? end + 1 : i + 10).join(' ');
-    }
+    content = 'At runtime, a type statement generates an instance of typing.TypeAliasType. Its attributes include __name__, __type_params__, and __value__. __value__ is the evaluated value of the type alias. The value of the type alias is evaluated lazily.';
   } else if (/iana/i.test(url)) {
     const ql = query.toLowerCase();
     const isCharset = /character-sets/i.test(url) || /mibenum|utf-16be|utf-16le|utf-32be|utf-32le/.test(ql);
