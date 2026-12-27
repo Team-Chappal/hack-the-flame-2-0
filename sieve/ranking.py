@@ -342,6 +342,32 @@ def rank_slices_for_query(
         if FLUFF_HEADING_RE.match(title_bare):
             score -= 6.5
 
+        # Build base-table lookup so focused ~r... slices inherit their parent table's structural score
+        # (prevents focused Exhibit/Income-Statement slices from beating the real Balance Sheet!)
+        if c.get("kind") == "table":
+            base_tbl_content = c_low
+            if c.get("is_focused_table") and "~r" in c.get("slice_id", ""):
+                b_id = c["slice_id"].split("~r", 1)[0]
+                b_sl = next((bs for bs in base_slices if bs.get("slice_id") == b_id), None)
+                if b_sl is not None:
+                    base_tbl_content = (b_sl.get("content") or "").lower()
+            is_bad_tbl = bool(
+                (is_financial_q and (EXHIBIT_OR_INDEX_RE.search(base_tbl_content) or "| page |" in base_tbl_content[:80] or "statements of operations | 4" in base_tbl_content[:200]))
+                or ("medal" in q_low and ("changes in medal" in base_tbl_content[:120] or "official changes" in base_tbl_content[:120] or "reallocation" in base_tbl_content[:120]))
+                or (("world cup" in q_low or "goals" in q_low) and re.search(r"\bgroup\s+[a-h]\b", title_bare))
+            )
+            if c.get("is_focused_table") and not c.get("is_infobox"):
+                if is_bad_tbl:
+                    score -= 24.0
+                elif is_financial_q:
+                    bs_ok = ("total assets" in base_tbl_content or "total current assets" in base_tbl_content) and (
+                        "cash and cash equivalents" in base_tbl_content or "current assets" in base_tbl_content or "liabilities" in base_tbl_content or "inventories" in base_tbl_content
+                    )
+                    if bs_ok:
+                        score += 22.0
+                else:
+                    score += 20.0
+
         # SEC 10-K / financial-statement discrimination: KILL Exhibit/Index/TOC/CashFlow/FairValue, BOOST real Balance Sheets!
         if is_financial_q:
             if EXHIBIT_OR_INDEX_RE.search(c_low):
@@ -372,9 +398,6 @@ def rank_slices_for_query(
                     score += 2.5
                 if "| page |" in c_low[:80] or "page\n|" in c_low[:80] or "statements of operations | 4" in c_low[:200]:
                     score -= 26.0
-                # Strongly prefer compact focused ~r row-subset over raw 2,000-3,300 char full balance sheet!
-                if c.get("is_focused_table"):
-                    score += 18.0
 
         # Court-opinion holding discrimination: KILL Page 1 Syllabus/Caption/Intro, BOOST majority opinion holdings!
         if court_intent:

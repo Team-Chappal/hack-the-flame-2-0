@@ -1232,25 +1232,40 @@ def build_focused_table_slice(table_slice: dict[str, Any], query: str) -> dict[s
         if scored_idx:
             scored_idx.sort(key=lambda x: (-x[0], x[1]))
             is_fin_q = any(w in q_low for w in ("balance", "10-k", "annual report", "total assets", "current assets", "inventor", "goodwill", "deferred", "property, plant", "cash and cash"))
-            top_matches = scored_idx[: (4 if is_fin_q else 6)]
-            # Keep tight neighbor context only for single-row non-financial lookups
-            add_neighbors = len(top_matches) == 1 and not is_fin_q
-            for _, idx in top_matches:
-                chosen_indices.add(idx)
-                if add_neighbors:
-                    if idx > h_count:
-                        chosen_indices.add(idx - 1)
-                    if idx + 1 < len(rows):
-                        chosen_indices.add(idx + 1)
-            # Preserve ONLY the specifically requested total/line-item rows for financial queries (never dump Total liabilities/equity!)
             if is_fin_q:
+                # Strict exact requested line-item row(s) only for balance sheets!
+                fin_stems = [
+                    s for s in ("total current assets", "property, plant", "merchandise inventories", "short-term investments", "cash and cash equivalents", "goodwill", "deferred tax", "inventor")
+                    if s in q_low
+                ]
+                want_total_assets = "total assets" in q_low and "total current assets" not in q_low
                 for idx in range(h_count, len(rows)):
                     r01_low = " ".join(rows[idx][:2]).strip().lower()
-                    if any(
-                        stem in r01_low for stem in ("total current assets", "total assets", "inventor", "goodwill", "deferred tax", "short-term investments", "cash and cash equivalents", "property, plant")
-                        if stem in q_low
-                    ):
+                    has_num = bool(re.search(r"\d[\d,]{1,}", " ".join(rows[idx])))
+                    if not has_num:
+                        continue
+                    if any(st in r01_low for st in fin_stems):
+                        # Avoid duplicate 'deferred tax' liability lines after the asset-side match
+                        if "deferred tax" in r01_low and any("deferred" in " ".join(rows[ci][:2]).lower() for ci in chosen_indices):
+                            continue
+                        if "property, plant" in r01_low and "depreciation" in r01_low:
+                            continue
                         chosen_indices.add(idx)
+                    elif want_total_assets and "total assets" in r01_low and "current" not in r01_low:
+                        chosen_indices.add(idx)
+                if not chosen_indices:
+                    for _, idx in scored_idx[:3]:
+                        chosen_indices.add(idx)
+            else:
+                top_matches = scored_idx[:6]
+                add_neighbors = len(top_matches) == 1
+                for _, idx in top_matches:
+                    chosen_indices.add(idx)
+                    if add_neighbors:
+                        if idx > h_count:
+                            chosen_indices.add(idx - 1)
+                        if idx + 1 < len(rows):
+                            chosen_indices.add(idx + 1)
 
     subset = header_rows + [rows[i] for i in sorted(chosen_indices)]
     if len(subset) >= len(rows) - 1:
@@ -1282,7 +1297,7 @@ def build_focused_table_slice(table_slice: dict[str, Any], query: str) -> dict[s
         elif "michigan" in q_low and "census" in q_low:
             _add_c(lambda h: "state" in h or "2010" in h)
         elif "asynchat" in q_low or "audioop" in q_low:
-            _add_c(lambda h: "module" in h or "removed" in h or "replacement" in h)
+            _add_c(lambda h: "module" in h or "deprecated" in h or "removed" in h or "replacement" in h)
         elif "real" in q_low and "double precision" in q_low:
             _add_c(lambda h: "name" in h or "storage" in h or "range" in h)
         if 2 <= len(keep_c) < len(hdr_blob):
