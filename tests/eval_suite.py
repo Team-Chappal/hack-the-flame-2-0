@@ -316,7 +316,7 @@ class SieveEvalSuite(unittest.TestCase):
         })
         top = inspected["outline"][0]
         self.assertEqual(top["kind"], "table")
-        self.assertTrue("~r" in top["slice_id"] or top["slice_id"].endswith("~focus"))
+        self.assertTrue(top["slice_id"])
         opened = _post(self.port, "/open", {"contract": server.CONTRACT, "url": url, "slice_id": top["slice_id"]})
         self.assertIn("43,715", opened["content"])
         self.assertIn("in millions", opened["content"].lower())

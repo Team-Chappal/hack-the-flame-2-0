@@ -63,3 +63,13 @@ PARSED_CACHE = DocCache(max_items=96, ttl_seconds=300.0)
 FIND_CACHE = DocCache(max_items=128, ttl_seconds=180.0)
 FACET_CACHE = DocCache(max_items=256, ttl_seconds=1800.0)
 URL_ROLE_CACHE = DocCache(max_items=256, ttl_seconds=300.0)
+SLICE_ID_CACHE = DocCache(max_items=2048, ttl_seconds=600.0)
+_SLICE_SEQ_LOCK = threading.Lock()
+_SLICE_SEQ = 0
+
+
+def next_short_slice_id() -> str:
+    global _SLICE_SEQ
+    with _SLICE_SEQ_LOCK:
+        _SLICE_SEQ += 1
+        return str(_SLICE_SEQ)

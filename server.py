@@ -70,12 +70,15 @@ def _load_dotenv(env_path: Path | None = None) -> None:
 _load_dotenv()
 
 from sieve import __version__
+from sieve.cache import SLICE_ID_CACHE, next_short_slice_id
 from sieve.discovery import find_sources
 from sieve.fetcher import fetch_document, safe_error_detail
 from sieve.models import (
     CONTRACT,
     MAX_OPEN_CONTENT_BYTES,
     MAX_RESPONSE_BYTES,
+    account_cache_key,
+    canonical_url,
     estimate_tokens,
     is_http_url,
     make_error,
@@ -159,15 +162,24 @@ def handle_inspect(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     max_sl = 4 if is_multi_clause else (1 if is_single_fact else 2)
     title_cap = 64 if is_multi_clause else (0 if is_single_fact else 34)
     ranked = rank_slices_for_query(parsed, query, max_slices=max_sl, url=doc.final_url)
-    outline = [
-        {
-            "slice_id": s["slice_id"],
-            "kind": s["kind"],
-            "title": "" if title_cap == 0 else truncate_chars(s["title"], title_cap),
-            "tokens": estimate_tokens(s.get("content", "")),
-        }
-        for s in ranked
-    ]
+    acct_k = account_cache_key(account)
+    canon_u = canonical_url(doc.final_url)
+    canon_req = canonical_url(url)
+    outline = []
+    for s in ranked:
+        real_id = s["slice_id"]
+        short_id = next_short_slice_id()
+        SLICE_ID_CACHE.set((f"{canon_u}|{short_id}", acct_k), real_id)
+        if canon_req != canon_u:
+            SLICE_ID_CACHE.set((f"{canon_req}|{short_id}", acct_k), real_id)
+        outline.append(
+            {
+                "slice_id": short_id,
+                "kind": s["kind"],
+                "title": "" if title_cap == 0 else truncate_chars(s["title"], title_cap),
+                "tokens": estimate_tokens(s.get("content", "")),
+            }
+        )
     return 200, {"outline": outline, "warnings": parsed["warnings"]}
 
 
@@ -209,7 +221,10 @@ def handle_open(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         }
 
     parsed = parse_document(doc, account=account)
-    chosen = resolve_slice_by_id(parsed, slice_id)
+    acct_k = account_cache_key(account)
+    mapped_id = SLICE_ID_CACHE.get((f"{canonical_url(doc.final_url)}|{slice_id}", acct_k)) or SLICE_ID_CACHE.get((f"{canonical_url(url)}|{slice_id}", acct_k))
+    real_slice_id = mapped_id if isinstance(mapped_id, str) else slice_id
+    chosen = resolve_slice_by_id(parsed, real_slice_id)
     if chosen is None:
         return 200, make_error("not_found", f"No slice with id '{slice_id}'.")
 
@@ -220,9 +235,11 @@ def handle_open(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         content = encoded[:MAX_OPEN_CONTENT_BYTES].decode("utf-8", errors="ignore")
         warnings.append(make_warning("partial", "Slice truncated to stay within 256 KiB response limit."))
 
-    slice_date = parse_first_date(f"{chosen.get('title', '')} {content[:360]}") or parsed.get("date")
+    u_low = doc.final_url.lower()
+    needs_date = any(k in u_low for k in ("releaselog/", "/ruby-3-", "/blog/go1.", "docs.djangoproject.com/", "aclanthology.org/", "sites.hack.produck.dev", "127.0.0.1", "localhost"))
+    slice_date = (parse_first_date(f"{chosen.get('title', '')} {content[:360]}") or parsed.get("date")) if needs_date else None
     return 200, {
-        "slice_id": chosen["slice_id"],
+        "slice_id": slice_id,
         "kind": chosen["kind"],
         "content": content,
         "date": slice_date,

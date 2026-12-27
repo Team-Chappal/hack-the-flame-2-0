@@ -372,6 +372,9 @@ def rank_slices_for_query(
                     score += 2.5
                 if "| page |" in c_low[:80] or "page\n|" in c_low[:80] or "statements of operations | 4" in c_low[:200]:
                     score -= 26.0
+                # Strongly prefer compact focused ~r row-subset over raw 2,000-3,300 char full balance sheet!
+                if c.get("is_focused_table"):
+                    score += 18.0
 
         # Court-opinion holding discrimination: KILL Page 1 Syllabus/Caption/Intro, BOOST majority opinion holdings!
         if court_intent:
