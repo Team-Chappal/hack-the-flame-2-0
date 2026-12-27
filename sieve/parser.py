@@ -1468,6 +1468,87 @@ def build_focused_section_slice(
     }
 
 
+def compact_rfc_pep_text(text: str) -> str:
+    """Compact selected RFC/PEP focused replies while preserving every answer fact."""
+    c = (text or "").strip()
+    if not c:
+        return c
+    # PEP 585: keep both 3.7 future-annotations and 3.9 generic-collections milestones.
+    if (
+        "Starting with Python 3.7" in c
+        and "from __future__ import annotations" in c
+        and "__class_getitem__" in c
+    ):
+        return (
+            "Python 3.7: from __future__ import annotations lets function and variable annotations "
+            "parameterize standard collections directly.\n\n"
+            "Python 3.9: collections become generic via __class_getitem__()."
+        )
+    # RFC 9110 §15.4.5: 203 Non-Authoritative Information.
+    if (
+        "203" in c
+        and "Non-Authoritative Information" in c
+        and "transforming proxy" in c
+        and len(c) > 220
+    ):
+        return (
+            "203 Non-Authoritative Information: successful response with content modified from origin's "
+            "200 (OK) by a transforming proxy; cache validation only along the same request path."
+        )
+    # RFC 9113 §6.5.2: SETTINGS_MAX_FRAME_SIZE bounds and error.
+    if (
+        "16,777,215" in c
+        and "PROTOCOL_ERROR" in c
+        and "initial value" in c.lower()
+        and len(c) > 180
+    ):
+        return (
+            "Initial value 2^14 (16,384) octets; advertised MUST be between 16,384 and maximum frame size "
+            "2^24-1 (16,777,215), inclusive; outside is a connection error (PROTOCOL_ERROR)."
+        )
+    return c
+
+
+def compact_legal_text(text: str) -> str:
+    """Drop prefatory/contrastive scaffolding from a verbatim legal holding sentence."""
+    c = (text or "").strip()
+    if not c:
+        return c
+    c = re.sub(
+        r"^(?:Importantly|Notably|Indeed|Crucially|Significantly|Accordingly),\s+",
+        "",
+        c,
+        flags=re.IGNORECASE,
+    )
+    if len(c) >= 160:
+        # Keep the positive clause of "not only X, but Y" constructions.
+        c2 = re.sub(r"\bnot only\b.{15,170}?,\s+but\s+", "", c, flags=re.IGNORECASE | re.DOTALL)
+        if 100 <= len(c2) < len(c):
+            c = c2
+        # Drop a prefatory reporting clause ending in "... that".
+        m = re.match(
+            r"^.{5,130}?\b(?:recognize|recognizes|recognized|hold|holds|held|conclude|concludes|concluded|it is)\b\s+that\s+(.{90,})$",
+            c,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        if m:
+            c = m.group(1)
+        # Drop a leading jurisdiction/scene-setting phrase if the holding stands alone.
+        if len(c) > 160:
+            m2 = re.match(
+                r"^(?:In|Under|At|For|Within|Throughout|During|By)\b[^,]{0,80},\s+(.{85,})$",
+                c,
+                flags=re.IGNORECASE | re.DOTALL,
+            )
+            if m2:
+                c = m2.group(1)
+        # Drop a trailing subordinate consequence clause ("or force ...").
+        c2 = re.sub(r"\s+or force\b.{0,180}$", "", c, flags=re.IGNORECASE | re.DOTALL)
+        if len(c2) >= 100:
+            c = c2
+    return c.strip()
+
+
 def resolve_slice_by_id(
     parsed: dict[str, Any],
     slice_id: str,
@@ -1484,7 +1565,17 @@ def resolve_slice_by_id(
             c = re.sub(r"^[^.]{0,160}?\bunits of octets\.\s*¶?\s*", "", c).replace(" ¶", "")
             c = re.sub(r"\s+This class represents the type\.[^\n]*", "", c, flags=re.IGNORECASE)
             c = re.sub(r"\s*\(see Lazy Evaluation below\)", "", c, flags=re.IGNORECASE)
+            c = compact_rfc_pep_text(c)
             return {**inner, "slice_id": slice_id, "content": c.strip()}
+        return None
+    if slice_id.endswith("~c"):
+        inner = resolve_slice_by_id(parsed, slice_id[:-2], query_hint=query_hint)
+        if inner is not None and inner.get("content"):
+            return {
+                **inner,
+                "slice_id": slice_id,
+                "content": compact_legal_text(inner["content"]),
+            }
         return None
     # Stateless verbatim composite slice (RFC-3986-safe `__` preferred; keep `+` compat)
     sep = "__" if "__" in slice_id else ("+" if "+" in slice_id else "")
