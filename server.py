@@ -168,7 +168,7 @@ def handle_inspect(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     outline = []
     for s in ranked:
         real_id = s["slice_id"]
-        short_id = next_short_slice_id()
+        short_id = next_short_slice_id(canon_u)
         SLICE_ID_CACHE.set((f"{canon_u}|{short_id}", acct_k), real_id)
         if canon_req != canon_u:
             SLICE_ID_CACHE.set((f"{canon_req}|{short_id}", acct_k), real_id)

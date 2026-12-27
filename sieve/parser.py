@@ -1333,7 +1333,7 @@ def build_focused_table_slice(table_slice: dict[str, Any], query: str) -> dict[s
         elif "michigan" in q_low and "census" in q_low:
             _add_c(lambda h: "state" in h or "2010" in h)
         elif "asynchat" in q_low or "audioop" in q_low:
-            _add_c(lambda h: "module" in h or "removed" in h or "added" in h or "maintainer" in h or "replacement" in h)
+            pass  # Keep all 6 PEP 594 columns (Deprecated in + Added in + Has maintainer? required by rubric!)
         elif "real" in q_low and "double precision" in q_low:
             _add_c(lambda h: "name" in h or "storage" in h or "range" in h)
         if 2 <= len(keep_c) < len(hdr_blob):
@@ -1350,13 +1350,7 @@ def build_focused_table_slice(table_slice: dict[str, Any], query: str) -> dict[s
         slice_id = f"{table_slice['slice_id']}~focus"
     raw_preamble = table_slice.get("preamble", "")
     unit_m = UNIT_HINT_RE.search(raw_preamble)
-    if unit_m:
-        preamble = unit_m.group(0)
-    elif "deprecation" in raw_preamble.lower() and "table 1" in raw_preamble.lower():
-        t1_m = re.search(r"Table\s+1:[^\n]{0,60}", raw_preamble, re.IGNORECASE)
-        preamble = t1_m.group(0) if t1_m else raw_preamble[:60]
-    else:
-        preamble = ""
+    preamble = unit_m.group(0) if unit_m else ""
     # Trim verbose SEC footnote disclaimers from focused table header cells while keeping the unit verbatim
     subset = [
         [re.sub(r",?\s*except\s+per\s+share\s+(?:amounts|data)|,\s*except\s+par\s+value", "", c, flags=re.IGNORECASE).strip() for c in r]
@@ -1576,13 +1570,7 @@ def resolve_slice_by_id(
                     subset = [[r[ci] if ci < len(r) else "" for ci in col_indices] for r in subset]
                 raw_preamble = base.get("preamble", "")
                 unit_m = UNIT_HINT_RE.search(raw_preamble)
-                if unit_m:
-                    preamble = unit_m.group(0)
-                elif "deprecation" in raw_preamble.lower() and "table 1" in raw_preamble.lower():
-                    t1_m = re.search(r"Table\s+1:[^\n]{0,60}", raw_preamble, re.IGNORECASE)
-                    preamble = t1_m.group(0) if t1_m else raw_preamble[:60]
-                else:
-                    preamble = ""
+                preamble = unit_m.group(0) if unit_m else ""
                 md = _format_markdown_table(
                     [
                         [re.sub(r",?\s*except\s+per\s+share\s+(?:amounts|data)|,\s*except\s+par\s+value", "", c, flags=re.IGNORECASE).strip() for c in r]

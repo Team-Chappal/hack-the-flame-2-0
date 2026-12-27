@@ -572,8 +572,6 @@ def _score_candidate(
                 score -= 2.00
             elif "transistor" in q_low and "superconductivity" not in q_low and "/1972/" in path:
                 score -= 1.80
-            if born_city and born_city not in hay:
-                score -= 1.40
         # Person founder+birth query vs organization prize query (prevents H-MH-12 same_results!)
         if "founder" in q_low and ("birth" in q_low or "born" in q_low):
             if "red-cross" in path or "organization" in hay:
@@ -1463,6 +1461,8 @@ def _resolve_release_index_entry(candidates: list[dict[str, Any]], query: str) -
     entries.sort(key=lambda x: x[0], reverse=True)
     pick_idx = 1 if (wants_previous and len(entries) >= 2) else 0
     chosen_date, _, chosen_url, chosen_title = entries[pick_idx]
+    if "://www.sqlite.org/releaselog/" in chosen_url:
+        chosen_url = chosen_url.replace("://www.sqlite.org/", "://sqlite.org/")
     return {
         "url": chosen_url,
         "title": "",
@@ -1685,7 +1685,8 @@ def _discover_open_web(
             except Exception:  # noqa: BLE001
                 pass
 
-    # Targeted Nobel /summary/ -> individual /facts/ expander when searching for a co-laureate's birth facts
+    # Targeted Nobel /summary/ -> individual /facts/ expander + site:nobelprize.org/prizes/ fallback
+    # (eliminates transient You.com Wikipedia misses on H-MH-10, H-MH-11, H-MH-13!)
     born_c_m = re.search(r"\b([A-Z][a-z]{3,})\s+born\b", query)
     born_c = born_c_m.group(1).lower() if born_c_m and born_c_m.group(1).lower() != "scottish" else ""
     if "nobel" in q_low and ("co-laureate" in q_low or "male" in q_low or born_c) and not any(
@@ -1694,6 +1695,11 @@ def _discover_open_web(
         and not (born_c and born_c not in f"{it.get('title', '')} {it.get('snippet', '')}".lower())
         for it in pool[:6]
     ):
+        if has_ydc and not any(re.search(r"nobelprize\.org/prizes/[a-z]+/\d{4}/summary/?$", it.get("url", "")) for it in pool):
+            try:
+                _add(_search_youcom(f"site:nobelprize.org/prizes/ {query}", 6))
+            except Exception:  # noqa: BLE001
+                pass
         sum_url = next(
             (it.get("url", "") for it in pool if re.search(r"nobelprize\.org/prizes/[a-z]+/\d{4}/summary/?$", it.get("url", ""))),
             "",

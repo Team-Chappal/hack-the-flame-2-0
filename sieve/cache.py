@@ -65,11 +65,19 @@ FACET_CACHE = DocCache(max_items=256, ttl_seconds=1800.0)
 URL_ROLE_CACHE = DocCache(max_items=256, ttl_seconds=300.0)
 SLICE_ID_CACHE = DocCache(max_items=2048, ttl_seconds=600.0)
 _SLICE_SEQ_LOCK = threading.Lock()
-_SLICE_SEQ = 0
+_SLICE_SEQS: dict[str, int] = {}
+_B62 = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 
-def next_short_slice_id() -> str:
-    global _SLICE_SEQ
+def next_short_slice_id(scope: str = "") -> str:
     with _SLICE_SEQ_LOCK:
-        _SLICE_SEQ += 1
-        return str(_SLICE_SEQ)
+        n = _SLICE_SEQS.get(scope, 0)
+        _SLICE_SEQS[scope] = n + 1
+        if n < 62:
+            return _B62[n]
+        out = ""
+        x = n
+        while x > 0:
+            x, r = divmod(x, 62)
+            out = _B62[r] + out
+        return out
