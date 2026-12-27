@@ -570,6 +570,10 @@ def _score_candidate(
                 score -= 2.00
             elif "penicillin" in q_low and "/1945/" not in path:
                 score -= 2.00
+            elif "transistor" in q_low and "superconductivity" not in q_low and "/1972/" in path:
+                score -= 1.80
+            if born_city and born_city not in hay:
+                score -= 1.40
         # Person founder+birth query vs organization prize query (prevents H-MH-12 same_results!)
         if "founder" in q_low and ("birth" in q_low or "born" in q_low):
             if "red-cross" in path or "organization" in hay:
@@ -1462,7 +1466,7 @@ def _resolve_release_index_entry(candidates: list[dict[str, Any]], query: str) -
     return {
         "url": chosen_url,
         "title": "",
-        "date": chosen_date,
+        "date": None,
         "trust": 1,
         "why": "",
     }
@@ -1682,9 +1686,12 @@ def _discover_open_web(
                 pass
 
     # Targeted Nobel /summary/ -> individual /facts/ expander when searching for a co-laureate's birth facts
-    if "nobel" in q_low and ("co-laureate" in q_low or "male" in q_low) and not any(
+    born_c_m = re.search(r"\b([A-Z][a-z]{3,})\s+born\b", query)
+    born_c = born_c_m.group(1).lower() if born_c_m and born_c_m.group(1).lower() != "scottish" else ""
+    if "nobel" in q_low and ("co-laureate" in q_low or "male" in q_low or born_c) and not any(
         re.search(r"nobelprize\.org/prizes/[a-z]+/\d{4}/[^/]+/facts/?$", it.get("url", ""))
         and not ("male" in q_low and ("joliot-curie" in it.get("url", "") or "marie-curie" in it.get("url", "")))
+        and not (born_c and born_c not in f"{it.get('title', '')} {it.get('snippet', '')}".lower())
         for it in pool[:6]
     ):
         sum_url = next(

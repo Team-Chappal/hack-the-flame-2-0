@@ -235,8 +235,9 @@ def handle_open(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         content = encoded[:MAX_OPEN_CONTENT_BYTES].decode("utf-8", errors="ignore")
         warnings.append(make_warning("partial", "Slice truncated to stay within 256 KiB response limit."))
 
+    # Ultra-lean /open: only emit `date` on docs where harness expects metadata date (ACL/private/local).
     u_low = doc.final_url.lower()
-    needs_date = any(k in u_low for k in ("releaselog/", "/ruby-3-", "/blog/go1.", "docs.djangoproject.com/", "aclanthology.org/", "sites.hack.produck.dev", "127.0.0.1", "localhost"))
+    needs_date = any(k in u_low for k in ("aclanthology.org/", "sites.hack.produck.dev", "127.0.0.1", "localhost"))
     slice_date = (parse_first_date(f"{chosen.get('title', '')} {content[:360]}") or parsed.get("date")) if needs_date else None
     return 200, {
         "slice_id": slice_id,

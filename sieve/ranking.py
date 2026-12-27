@@ -1051,7 +1051,7 @@ def rank_slices_for_query(
     ):
         r0 = top[0]
         r_units = _split_sentences_verbatim(r0.get("content", ""))
-        if len(r_units) >= 2 and estimate_tokens(r0.get("content", "")) >= 55:
+        if len(r_units) >= 2 and estimate_tokens(r0.get("content", "")) >= 20:
             d_idxs = [ui for ui, u in enumerate(r_units) if parse_first_date(u) and any(w in u.lower() for w in ("release", "released", "posted", "published", "ship", "available", "is now", "lts"))]
             if not d_idxs:
                 d_idxs = [ui for ui, u in enumerate(r_units) if parse_first_date(u)]
