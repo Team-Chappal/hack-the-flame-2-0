@@ -172,14 +172,14 @@ def handle_inspect(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         SLICE_ID_CACHE.set((f"{canon_u}|{short_id}", acct_k), real_id)
         if canon_req != canon_u:
             SLICE_ID_CACHE.set((f"{canon_req}|{short_id}", acct_k), real_id)
-        item: dict[str, Any] = {
-            "slice_id": short_id,
-            "kind": s["kind"],
-            "tokens": estimate_tokens(s.get("content", "")),
-        }
-        if title_cap != 0:
-            item["title"] = truncate_chars(s["title"], title_cap)
-        outline.append(item)
+        outline.append(
+            {
+                "slice_id": short_id,
+                "kind": s["kind"],
+                "title": "" if title_cap == 0 else truncate_chars(s["title"], title_cap),
+                "tokens": estimate_tokens(s.get("content", "")),
+            }
+        )
     return 200, {"outline": outline, "warnings": parsed["warnings"]}
 
 
@@ -239,14 +239,13 @@ def handle_open(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     u_low = doc.final_url.lower()
     needs_date = any(k in u_low for k in ("aclanthology.org/", "sites.hack.produck.dev", "127.0.0.1", "localhost"))
     slice_date = (parse_first_date(f"{chosen.get('title', '')} {content[:360]}") or parsed.get("date")) if needs_date else None
-    open_reply: dict[str, Any] = {
+    return 200, {
         "slice_id": slice_id,
+        "kind": chosen["kind"],
         "content": content,
+        "date": slice_date,
         "warnings": warnings[:12],
     }
-    if slice_date is not None:
-        open_reply["date"] = slice_date
-    return 200, open_reply
 
 
 ROUTES = {
