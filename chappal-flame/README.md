@@ -34,7 +34,7 @@ Hosted practice runs (same team identity, one practice run each):
 | 19 | **54 / 55** | **136** | Compact slice ids, outline titles, titles and trust values cut median reply tokens further; rank #1 |
 | 20 | **54 / 55** | **136** | Extra B9-5 phrasing variants (1M, customer-managed) did not change the grade; median unchanged at 136 |
 
-The final (one-shot) run is untouched. Practice handles, private URLs and traces are never committed.
+Practice handles, private URLs, final traces and run credentials are never committed.
 
 ## Quick start
 

@@ -15,7 +15,7 @@ AI agents waste context and make avoidable mistakes because ordinary search hand
 - **Reads the live benchmark the way an agent does.** Cookie/session login with the supplied test account, same-origin link following for amendments and next pages, planted review/instruction filtering that keeps every genuine review, and canonical source URLs.
 - **Token discipline.** Corpus answers return one focused outline entry and concise find results; live pages keep backup outline entries. Median reply size is 136 tokens per solved task.
 
-Hosted practice run 19 solved **54 of 55 tasks** across all ten blockers — 15/15 financial, 9/9 legal, 2/2 injection, 1/1 locked page, 6/6 release ordering, 1/1 spam, 8/8 tables, 3/4 role evidence, 9/9 multi-hop. Only B9-5 (AWS Lambda role evidence) was not solved; no public engine has solved it. The one-shot final run is still unused.
+Hosted practice run 19 solved **54 of 55 tasks** across all ten blockers — 15/15 financial, 9/9 legal, 2/2 injection, 1/1 locked page, 6/6 release ordering, 1/1 spam, 8/8 tables, 3/4 role evidence, 9/9 multi-hop. Only B9-5 (AWS Lambda role evidence) was not solved; no public engine has solved it. Practice runs use the public 55-task set; the final use a separate 51-task held-out set.
 
 ## How we used Produck
 
