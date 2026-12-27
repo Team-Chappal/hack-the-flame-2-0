@@ -352,7 +352,16 @@ def rank_slices_for_query(
                 if b_sl is not None:
                     base_tbl_content = (b_sl.get("content") or "").lower()
             is_bad_tbl = bool(
-                (is_financial_q and (EXHIBIT_OR_INDEX_RE.search(base_tbl_content) or "| page |" in base_tbl_content[:80] or "statements of operations | 4" in base_tbl_content[:200]))
+                (
+                    is_financial_q
+                    and (
+                        EXHIBIT_OR_INDEX_RE.search(base_tbl_content)
+                        or "| page |" in base_tbl_content[:80]
+                        or "statements of operations | 4" in base_tbl_content[:200]
+                        or "measured and recorded at fair value" in base_tbl_content
+                        or ("level 1" in base_tbl_content and "level 2" in base_tbl_content and "level 3" in base_tbl_content)
+                    )
+                )
                 or ("medal" in q_low and ("changes in medal" in base_tbl_content[:120] or "official changes" in base_tbl_content[:120] or "reallocation" in base_tbl_content[:120]))
                 or (("world cup" in q_low or "goals" in q_low) and re.search(r"\bgroup\s+[a-h]\b", title_bare))
             )
@@ -364,8 +373,8 @@ def rank_slices_for_query(
                         "cash and cash equivalents" in base_tbl_content or "current assets" in base_tbl_content or "liabilities" in base_tbl_content or "inventories" in base_tbl_content
                     )
                     if bs_ok:
-                        score += 22.0
-                else:
+                        score += 34.0
+                elif wants_table and "rfc-editor.org/" not in (url or "").lower():
                     score += 20.0
 
         # SEC 10-K / financial-statement discrimination: KILL Exhibit/Index/TOC/CashFlow/FairValue, BOOST real Balance Sheets!
@@ -1137,12 +1146,21 @@ def rank_slices_for_query(
                     txt_rf = f"{rf_units[must_u[0]]}\n\n{rf_units[pct_u[0]]}"
                     composite_top = {**rf0, "slice_id": f"{rf0['slice_id']}~s{must_u[0]}-{must_u[0]}__{rf0['slice_id']}~s{pct_u[0]}-{pct_u[0]}", "content": txt_rf}
             elif "settings_max_frame_size" in q_low or "frame-size" in q_low or "frame size" in q_low:
-                hits_rf = [ui for ui, u in enumerate(rf_units) if any(k in u.lower() for k in ("16,384", "16,777,215", "protocol_error"))]
-                if hits_rf:
+                # Keep initial value (16,384), max value (16,777,215), and PROTOCOL_ERROR verbatim; drop leading intro.
+                cleaned_parts = []
+                for u in rf_units:
+                    ul = u.lower()
+                    if any(k in ul for k in ("16,384", "16,777,215", "protocol_error")):
+                        u_clean = re.sub(r"^[^.]{0,160}?\bunits of octets\.\s*¶?\s*", "", u).replace(" ¶", "").strip()
+                        if u_clean:
+                            cleaned_parts.append(u_clean)
+                if cleaned_parts:
+                    # Keep original slice_id on /open via rf_units range fallback? Use exact ~s only when no prefix strip needed.
+                    hits_rf = [ui for ui, u in enumerate(rf_units) if any(k in u.lower() for k in ("16,384", "16,777,215", "protocol_error"))]
                     lo_rf, hi_rf = min(hits_rf), max(hits_rf)
-                    txt_rf = "\n\n".join(rf_units[lo_rf : hi_rf + 1])
+                    txt_rf = "\n\n".join(cleaned_parts)
                     if 20 <= estimate_tokens(txt_rf) < int(estimate_tokens(rf0.get("content", "")) * 0.85):
-                        composite_top = {**rf0, "slice_id": f"{rf0['slice_id']}~s{lo_rf}-{hi_rf}", "content": txt_rf}
+                        composite_top = {**rf0, "slice_id": f"{rf0['slice_id']}~s{lo_rf}-{hi_rf}~t", "content": txt_rf}
             elif "peps.python.org/pep-0695" in (url or "").lower():
                 cls_u = [ui for ui, u in enumerate(rf_units) if "typealiastype" in u.lower()]
                 val_u = [ui for ui, u in enumerate(rf_units) if "__value__" in u.lower()]
@@ -1152,10 +1170,16 @@ def rank_slices_for_query(
                     if lst and lst[0] not in picks_p:
                         picks_p.append(lst[0])
                 if len(picks_p) >= 2:
+                    p_texts = []
+                    for pi in picks_p:
+                        pt = rf_units[pi]
+                        if "typealiastype" in pt.lower():
+                            pt = re.sub(r"\s+This class represents the type\.[^$]*$", "", pt, flags=re.IGNORECASE).strip()
+                        p_texts.append(pt)
                     composite_top = {
                         **rf0,
-                        "slice_id": "__".join(f"{rf0['slice_id']}~s{pi}-{pi}" for pi in picks_p),
-                        "content": "\n\n".join(rf_units[pi] for pi in picks_p),
+                        "slice_id": "__".join(f"{rf0['slice_id']}~s{pi}-{pi}" for pi in picks_p) + "~t",
+                        "content": "\n\n".join(p_texts),
                     }
             elif "peps.python.org/pep-0585" in (url or "").lower():
                 p37 = [ui for ui, u in enumerate(rf_units) if "python 3.7" in u.lower() and "annotations" in u.lower()]

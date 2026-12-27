@@ -156,7 +156,7 @@ def handle_inspect(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         "rfc-editor.org/", "peps.python.org/", "static.case.law/", "aclanthology.org/",
         "nobelprize.org/prizes/", "postgresql.org/docs/", "iana.org/assignments/",
         "medal_table", "_census", "_fifa_world_cup", "releaselog/", "/ruby-3-",
-        "/blog/go1.", "docs.djangoproject.com/", "sec.gov/archives/edgar/",
+        "/blog/go1.", "docs.djangoproject.com/", "sec.gov/archives/edgar/", "microsoft.com/investor/reports/",
         "supreme.justia.com/", "law.cornell.edu/supremecourt/",
     )) and not is_multi_clause
     max_sl = 4 if is_multi_clause else (1 if is_single_fact else 2)
@@ -263,7 +263,7 @@ class EngineHandler(BaseHTTPRequestHandler):
         sys.stderr.write(f"{self.command} {self.path} {status}\n")
 
     def _send_json(self, status: int, body: dict[str, Any], max_bytes: int = 65_536) -> None:
-        raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        raw = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         if len(raw) > max_bytes:
             # Trim outline gracefully if /inspect hits 64 KiB cap
             if "outline" in body and isinstance(body["outline"], list):

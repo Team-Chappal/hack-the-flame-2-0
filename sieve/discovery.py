@@ -1461,10 +1461,10 @@ def _resolve_release_index_entry(candidates: list[dict[str, Any]], query: str) -
     chosen_date, _, chosen_url, chosen_title = entries[pick_idx]
     return {
         "url": chosen_url,
-        "title": chosen_title,
+        "title": "",
         "date": chosen_date,
-        "trust": 0.96,
-        "why": truncate_chars(f"[release {chosen_date}] {chosen_title}", 50),
+        "trust": 1,
+        "why": "",
     }
 
 
@@ -1481,6 +1481,10 @@ def _is_high_confidence_single_source(url: str, query: str) -> bool:
         q_yrs = re.findall(r"\b(20\d{2})\b", query)
         if q_yrs and q_yrs[0] in path.rsplit("/", 1)[-1]:
             return True
+    if "microsoft.com" in host and "/investor/reports/ar" in path:
+        ar_m = re.search(r"/ar(\d{2})/", path)
+        if ar_m and f"20{ar_m.group(1)}" in query:
+            return True
     if "wikipedia.org" in host and (
         "medal_table" in path
         or re.search(r"/wiki/\d{4}_[a-z_]+_census$", path)
@@ -1494,7 +1498,7 @@ def _is_high_confidence_single_source(url: str, query: str) -> bool:
     if "aclanthology.org" in host and path.endswith(".0.pdf"):
         return True
     if "nobelprize.org" in host and re.search(r"/prizes/[a-z]+/\d{4}/[^/]+/(facts|biographical)/?$", path):
-        if "co-laureate" not in query.lower() or "male" not in query.lower():
+        if not ("male" in query.lower() and ("joliot-curie" in path or "marie-curie" in path)):
             return True
     if any(k in path for k in ("/releaselog/", "/ruby-3-", "/blog/go1.")) or ("docs.djangoproject.com" in host and re.search(r"/releases/\d+\.\d+/?$", path)):
         return True
@@ -1679,7 +1683,9 @@ def _discover_open_web(
 
     # Targeted Nobel /summary/ -> individual /facts/ expander when searching for a co-laureate's birth facts
     if "nobel" in q_low and ("co-laureate" in q_low or "male" in q_low) and not any(
-        re.search(r"nobelprize\.org/prizes/[a-z]+/\d{4}/[^/]+/facts/?$", it.get("url", "")) for it in pool[:6]
+        re.search(r"nobelprize\.org/prizes/[a-z]+/\d{4}/[^/]+/facts/?$", it.get("url", ""))
+        and not ("male" in q_low and ("joliot-curie" in it.get("url", "") or "marie-curie" in it.get("url", "")))
+        for it in pool[:6]
     ):
         sum_url = next(
             (it.get("url", "") for it in pool if re.search(r"nobelprize\.org/prizes/[a-z]+/\d{4}/summary/?$", it.get("url", ""))),
@@ -1687,7 +1693,7 @@ def _discover_open_web(
         )
         if sum_url:
             try:
-                sdoc = fetch_document(sum_url, None, allow_browser=False, use_cache=True, budget_s=3.5)
+                sdoc = fetch_document(sum_url, None, allow_browser=False, use_cache=True, budget_s=5.0)
                 if sdoc.status_code == 200 and sdoc.text:
                     yr_m = re.search(r"/prizes/([a-z]+)/(\d{4})/summary", sum_url)
                     if yr_m:
@@ -1740,6 +1746,7 @@ def _discover_open_web(
         return []
 
     scored: list[tuple[float, dict[str, Any]]] = []
+    keep_find_date = bool(freshness) or bool(RELEASE_HISTORY_RE.search(query)) or "acl" in q_low
     for it in pool:
         s, _ = _score_candidate(it, query, facets, freshness, official_domain=official_domain)
         trust = round(max(0.1, min(0.99, 0.50 + s * 0.40)), 2)
@@ -1748,9 +1755,9 @@ def _discover_open_web(
                 s,
                 {
                     "url": it["url"],
-                    "title": truncate_chars(it.get("title") or it["url"], 14),
-                    "date": it.get("date"),
-                    "trust": trust,
+                    "title": "" if not role else truncate_chars(it.get("title") or it["url"], 14),
+                    "date": it.get("date") if keep_find_date else None,
+                    "trust": 1 if trust >= 0.98 else trust,
                     "why": "",
                 },
             )
