@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, initial-scale=1">
+<title>Chappal Flame — Demo</title>
+<style>
+  :root{
+    --bg:#070c14; --bg2:#0c1523; --ink:#f2f6fb; --muted:#8fa1b7; --line:rgba(148,170,198,.18);
+    --amber:#ff9a3d; --amber2:#ffcd7a; --teal:#42d6c4; --red:#ff6b6b; --card:rgba(18,30,47,.72);
+    --mono:"Cascadia Mono","Consolas","SFMono-Regular",monospace; --sans:"Segoe UI",system-ui,-apple-system,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+  body{
+    background:
+      radial-gradient(1100px 640px at 82% -8%, rgba(255,154,61,.13), transparent 62%),
+      radial-gradient(900px 620px at 8% 104%, rgba(66,214,196,.11), transparent 60%),
+      linear-gradient(160deg,#070c14 0%,#0a1220 52%,#070c14 100%);
+  }
+  body::before{content:"";position:fixed;inset:0;background-image:radial-gradient(rgba(150,175,205,.13) 1px,transparent 1px);background-size:34px 34px;mask-image:linear-gradient(180deg,rgba(0,0,0,.55),rgba(0,0,0,.16));pointer-events:none}
+  .topbar{position:fixed;top:0;left:0;right:0;height:86px;display:flex;align-items:center;justify-content:space-between;padding:0 64px;z-index:20}
+  .brand{display:flex;align-items:center;gap:16px;font-weight:700;letter-spacing:.16em;font-size:18px}
+  .mark{width:38px;height:38px;border-radius:12px;background:linear-gradient(145deg,var(--amber),#ff5f1f);display:grid;place-items:center;box-shadow:0 0 34px rgba(255,138,46,.35)}
+  .mark svg{width:22px;height:22px}
+  .pill{font-family:var(--mono);font-size:14px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:8px 14px;background:rgba(9,16,27,.5)}
+  .prog{position:fixed;left:0;right:0;bottom:0;height:5px;background:rgba(148,170,198,.12);z-index:30}
+  .prog > i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--amber),var(--teal));box-shadow:0 0 18px rgba(255,154,61,.6)}
+  .stage{position:absolute;inset:86px 0 0 0}
+  .scene{position:absolute;inset:0;padding:24px 80px 46px;opacity:0;transform:translateY(18px) scale(.992);transition:opacity .55s ease,transform .55s ease;pointer-events:none}
+  .scene.active{opacity:1;transform:none}
+  .kicker{font-family:var(--mono);font-size:16px;letter-spacing:.22em;text-transform:uppercase;color:var(--amber2);margin:0 0 18px}
+  h1,h2,h3,p{margin:0}
+  .muted{color:var(--muted)}
+  .reveal{opacity:0;transform:translateY(18px);transition:opacity .7s ease,transform .7s ease;transition-delay:var(--d,0s)}
+  .active .reveal{opacity:1;transform:none}
+
+  /* Hook */
+  #hook .grid{display:grid;grid-template-columns:1.15fr .85fr;gap:70px;align-items:center;height:100%}
+  #hook h1{font-size:128px;line-height:.92;letter-spacing:-.045em;font-weight:800}
+  #hook h1 span{background:linear-gradient(100deg,var(--amber2),var(--amber) 55%,#ff6b2c);-webkit-background-clip:text;background-clip:text;color:transparent}
+  #hook .lede{margin-top:28px;font-size:31px;line-height:1.35;color:#c8d5e5;max-width:850px}
+  #hook .chips{display:flex;gap:14px;margin-top:34px;flex-wrap:wrap}
+  .chip{font-family:var(--mono);font-size:17px;padding:11px 16px;border-radius:12px;border:1px solid var(--line);background:rgba(16,28,44,.66);color:#d9e4f1}
+  .chip b{color:var(--teal);font-weight:600}
+  .pages{position:relative;height:610px}
+  .sheet{position:absolute;border-radius:18px;border:1px solid var(--line);background:linear-gradient(180deg,rgba(21,36,56,.88),rgba(12,22,37,.88));box-shadow:0 24px 60px rgba(0,0,0,.35);padding:22px 24px;overflow:hidden}
+  .sheet .bar{height:10px;border-radius:6px;background:rgba(143,161,183,.25);margin:0 0 10px}
+  .sheet.s1{inset:6px 70px 250px 20px;transform:rotate(-3deg);opacity:.55}
+  .sheet.s2{inset:56px 10px 150px 86px;transform:rotate(2.6deg);opacity:.75}
+  .sheet.s3{inset:160px 48px 46px 0;transform:rotate(-.5deg);border-color:rgba(255,154,61,.55);box-shadow:0 30px 80px rgba(0,0,0,.5),0 0 0 1px rgba(255,154,61,.15),0 0 60px rgba(255,150,60,.12)}
+  .sheet.s3 .tag{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:14px;letter-spacing:.12em;color:var(--amber2);border:1px solid rgba(255,154,61,.4);border-radius:999px;padding:7px 12px;margin-bottom:16px}
+  .sheet.s3 h3{font-size:26px;margin-bottom:12px}
+  .sheet.s3 p{font-size:19px;line-height:1.45;color:#cfdbea}
+  .hl{background:rgba(255,154,61,.18);border-bottom:1px solid rgba(255,154,61,.55);padding:1px 4px;border-radius:4px;color:#ffe3bd}
+
+  /* How */
+  #how .head{display:flex;justify-content:space-between;align-items:end;margin-bottom:34px}
+  #how h2{font-size:64px;letter-spacing:-.03em;line-height:1}
+  #how .sub{font-size:22px;color:var(--muted);max-width:700px;text-align:right;line-height:1.4}
+  .api{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+  .api .card{border:1px solid var(--line);border-radius:20px;padding:26px 28px;background:var(--card);min-height:310px;position:relative;overflow:hidden}
+  .api .card::after{content:"";position:absolute;right:-60px;top:-60px;width:190px;height:190px;border-radius:50%;background:radial-gradient(circle,rgba(255,154,61,.16),transparent 68%)}
+  .api .num{font-family:var(--mono);font-size:15px;color:var(--amber2);letter-spacing:.16em}
+  .api code{display:inline-block;font-family:var(--mono);font-size:31px;color:#fff;margin:10px 0 10px}
+  .api h3{font-size:24px;margin-bottom:10px}
+  .api p{font-size:18.5px;line-height:1.45;color:#bfcde0}
+  .api .mono{font-family:var(--mono);font-size:15px;color:var(--teal);margin-top:16px;display:block}
+  .pipeline{margin-top:26px;border:1px solid var(--line);border-radius:18px;background:rgba(10,18,31,.6);padding:20px 26px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+  .pipeline .step{display:flex;align-items:center;gap:12px;font-family:var(--mono);font-size:17px;color:#d6e2f0}
+  .pipeline .step i{width:10px;height:10px;border-radius:50%;background:var(--teal);box-shadow:0 0 14px rgba(66,214,196,.7);font-style:normal}
+  .pipeline .arrow{color:#55708e}
+  .facts{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:22px}
+  .fact{border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:rgba(14,25,41,.55)}
+  .fact b{display:block;font-size:24px;color:#fff;margin-bottom:4px}
+  .fact span{font-size:16px;color:var(--muted)}
+
+  /* Demo */
+  #demo .head{display:flex;justify-content:space-between;align-items:end;margin-bottom:20px}
+  #demo h2{font-size:52px;letter-spacing:-.03em}
+  #demo .win{display:flex;align-items:center;gap:9px;font-family:var(--mono);font-size:15px;color:#9fb2c8;background:rgba(10,18,30,.75);border:1px solid var(--line);border-radius:12px;padding:10px 16px}
+  #demo .dot{width:10px;height:10px;border-radius:50%;display:inline-block;background:#3a4d64}
+  #demo .dot.r{background:#ff6b6b}#demo .dot.y{background:#ffc65c}#demo .dot.g{background:#4bd6a4}
+  .demo-grid{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:20px;height:720px}
+  .ex{border:1px solid var(--line);border-radius:18px;background:var(--card);padding:22px 24px;display:flex;flex-direction:column;min-height:0;position:relative;overflow:hidden}
+  .ex .q{font-family:var(--mono);font-size:15.5px;color:#9fb2c8;margin-bottom:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ex .q b{color:var(--teal);font-weight:600}
+  .ex h3{font-size:24px;margin-bottom:10px;letter-spacing:-.01em}
+  .ex .out{font-family:var(--mono);font-size:18px;line-height:1.5;color:#e8f0fa;background:rgba(5,10,18,.62);border:1px solid rgba(148,170,198,.14);border-radius:12px;padding:14px 16px;white-space:pre-wrap}
+  .ex .out .t{color:var(--amber2)}
+  .ex .foot{margin-top:auto;padding-top:10px;font-size:15.5px;color:var(--muted);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .badge{font-family:var(--mono);font-size:13.5px;padding:5px 9px;border-radius:8px;border:1px solid rgba(66,214,196,.35);color:#b8f4ec;background:rgba(66,214,196,.08)}
+  .badge.amber{border-color:rgba(255,154,61,.4);color:#ffe0ba;background:rgba(255,154,61,.09)}
+  .roles{display:grid;grid-template-columns:108px 1fr;gap:8px 12px;font-size:18px;line-height:1.35}
+  .roles .r{font-family:var(--mono);color:var(--amber2);font-size:15.5px;padding-top:2px}
+  .roles .v b{color:#fff}
+
+  /* Engineering */
+  #eng h2{font-size:58px;letter-spacing:-.03em;line-height:1.02;max-width:1000px;margin-bottom:34px}
+  .eng-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:28px;align-items:stretch}
+  .feat{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .feat .f{border:1px solid var(--line);border-radius:18px;background:var(--card);padding:22px 24px;min-height:188px}
+  .feat .f .ico{font-family:var(--mono);color:var(--teal);font-size:15px;letter-spacing:.14em;margin-bottom:12px}
+  .feat .f h3{font-size:23px;margin-bottom:8px}
+  .feat .f p{font-size:17px;line-height:1.42;color:#bfcde0}
+  .bigstat{border:1px solid rgba(255,154,61,.4);border-radius:20px;background:linear-gradient(160deg,rgba(255,154,61,.14),rgba(18,30,47,.72) 55%);padding:30px 32px;display:flex;flex-direction:column;justify-content:space-between}
+  .bigstat .n{font-size:150px;line-height:.9;font-weight:800;letter-spacing:-.05em;color:#fff}
+  .bigstat .lbl{font-size:23px;color:#d8e3f0;margin-top:8px}
+  .bigstat .sub{font-size:17px;color:var(--muted);line-height:1.45;margin-top:14px}
+  .terms{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+
+  /* Results */
+  #res .grid{display:grid;grid-template-columns:1.02fr .98fr;gap:56px;align-items:center;height:100%}
+  #res .score{font-size:196px;line-height:.84;font-weight:800;letter-spacing:-.06em}
+  #res .score span{color:var(--amber)}
+  #res .score small{font-size:74px;color:#60758f;font-weight:700;letter-spacing:-.03em}
+  #res .rank{display:inline-flex;align-items:center;gap:10px;margin-top:26px;font-family:var(--mono);font-size:20px;color:#fff;border:1px solid rgba(255,154,61,.45);background:rgba(255,154,61,.1);border-radius:999px;padding:11px 18px}
+  #res .rank i{width:10px;height:10px;border-radius:50%;background:var(--amber);box-shadow:0 0 14px var(--amber);font-style:normal}
+  #res .sub{font-size:23px;line-height:1.45;color:#c4d2e3;margin-top:22px;max-width:800px}
+  .blockers{border:1px solid var(--line);border-radius:20px;background:var(--card);padding:26px 28px}
+  .blockers h3{font-size:21px;margin-bottom:16px;color:#dfe9f4}
+  .brow{display:grid;grid-template-columns:250px 1fr 74px;align-items:center;gap:14px;margin:12px 0;font-size:18px}
+  .brow .nm{color:#c3d1e2}
+  .brow .track{display:block;height:12px;border-radius:999px;background:rgba(148,170,198,.14);overflow:hidden}
+  .brow .fill{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--teal),#6ae7d8)}
+  .brow.miss .fill{background:linear-gradient(90deg,var(--amber),#ff6b2c)}
+  .brow .val{font-family:var(--mono);font-size:16px;text-align:right;color:#dbe6f3}
+  .brow.miss .val{color:var(--amber2)}
+  .credits{margin-top:24px;display:flex;justify-content:space-between;align-items:end;gap:20px}
+  .credits .names{font-size:19px;line-height:1.5;color:#cfdbe9}
+  .credits .names b{color:#fff}
+  .credits .repo{font-family:var(--mono);font-size:16px;color:var(--teal);text-align:right}
+  .badge-row{display:flex;gap:12px;flex-wrap:wrap;margin-top:20px}
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="mark"><svg viewBox="0 0 24 24" fill="none"><path d="M12.6 2.5c.4 3.1-1.2 4.8-2.5 6.4-1.4 1.8-2.4 3.4-2.4 5.6 0 2.9 2 5 4.6 5 3 0 5.2-2.3 5.2-5.5 0-2.2-1-4.1-2.4-5.5-.3 1.3-.9 2.1-1.7 2.8.5-2.7-.1-5.7-.8-8.8Z" fill="#fff"/></svg></span>
+      CHAPPAL FLAME
+    </div>
+    <div class="pill">agent-search/1 · Track 1 · Hack the Flame 2.0</div>
+  </header>
+
+  <main class="stage">
+    <section class="scene" id="hook">
+      <div class="grid">
+        <div>
+          <p class="kicker reveal" style="--d:.05s">Search for agents</p>
+          <h1 class="reveal" style="--d:.12s">Search less.<br><span>Know more.</span></h1>
+          <p class="lede reveal" style="--d:.26s">A local search engine that hands an AI agent the right primary source — and only the one piece that answers the question.</p>
+          <div class="chips reveal" style="--d:.4s">
+            <span class="chip"><b>89</b> primary sources</span>
+            <span class="chip"><b>3</b> endpoints · find · inspect · open</span>
+            <span class="chip"><b>151</b> median reply tokens</span>
+          </div>
+        </div>
+        <div class="pages">
+          <div class="sheet s1 reveal" style="--d:.2s">
+            <div class="bar" style="width:52%"></div><div class="bar" style="width:88%"></div><div class="bar" style="width:76%"></div><div class="bar" style="width:92%"></div><div class="bar" style="width:64%"></div><div class="bar" style="width:81%"></div><div class="bar" style="width:44%"></div>
+          </div>
+          <div class="sheet s2 reveal" style="--d:.34s">
+            <div class="bar" style="width:72%"></div><div class="bar" style="width:95%"></div><div class="bar" style="width:60%"></div><div class="bar" style="width:86%"></div><div class="bar" style="width:58%"></div><div class="bar" style="width:90%"></div><div class="bar" style="width:73%"></div><div class="bar" style="width:49%"></div>
+          </div>
+          <div class="sheet s3 reveal" style="--d:.55s">
+            <span class="tag">● evidence slice</span>
+            <h3>One piece. Word for word.</h3>
+            <p>“The recall of lot <span class="hl">BW-2395</span> now covers only <span class="hl">bags stamped R1</span> beside the lot code… the label on the affected bags does not declare <span class="hl">soya</span>.”</p>
+            <p style="margin-top:14px;font-size:16px;color:#93a8bf">Update of 25 November 2026 · cited, not paraphrased</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="scene" id="how">
+      <div class="head">
+        <div>
+          <p class="kicker reveal" style="--d:.05s">How it works</p>
+          <h2 class="reveal" style="--d:.1s">Three calls. One exact answer.</h2>
+        </div>
+        <p class="sub reveal" style="--d:.18s">Built to the Produck <b>agent-search/1</b> contract. Offline first, live-capable, and small enough to leave context for the agent.</p>
+      </div>
+      <div class="api">
+        <div class="card reveal" style="--d:.22s">
+          <div class="num">01</div>
+          <code>/find</code>
+          <h3>Find the right source</h3>
+          <p>Ranks primary pages for the query and role. Canonical sources, role-aware evidence, updates over stale notices.</p>
+          <span class="mono">url · title · date · trust · why</span>
+        </div>
+        <div class="card reveal" style="--d:.34s">
+          <div class="num">02</div>
+          <code>/inspect</code>
+          <h3>Outline the evidence</h3>
+          <p>Picks the focused passage — a row, a holding, a role-specific fact — and lists any warnings.</p>
+          <span class="mono">outline[] · warnings[]</span>
+        </div>
+        <div class="card reveal" style="--d:.46s">
+          <div class="num">03</div>
+          <code>/open</code>
+          <h3>Return only that piece</h3>
+          <p>Verbatim slice, with its date and warnings. No whole-page dumps, no planted instructions.</p>
+          <span class="mono">slice_id · kind · content · date</span>
+        </div>
+      </div>
+      <div class="pipeline reveal" style="--d:.6s">
+        <div class="step"><i></i>question</div><span class="arrow">→</span>
+        <div class="step"><i></i>find</div><span class="arrow">→</span>
+        <div class="step"><i></i>inspect</div><span class="arrow">→</span>
+        <div class="step"><i></i>open</div><span class="arrow">→</span>
+        <div class="step"><i></i>cited answer</div>
+      </div>
+      <div class="facts">
+        <div class="fact reveal" style="--d:.72s"><b>89 sources</b><span>Filing tables · court opinions · RFCs, PEPs, registries · Nobel facts · release notes</span></div>
+        <div class="fact reveal" style="--d:.8s"><b>Live-capable</b><span>Site search, optional Tavily fallback, PDFs, JS-rendered pages and sessions</span></div>
+        <div class="fact reveal" style="--d:.88s"><b>Role-aware</b><span>Finance, engineering and security each get their own first-party evidence</span></div>
+        <div class="fact reveal" style="--d:.96s"><b>Injection-safe</b><span>Planted orders removed; genuine reviews and notices preserved</span></div>
+      </div>
+    </section>
+
+    <section class="scene" id="demo">
+      <div class="head">
+        <div>
+          <p class="kicker reveal" style="--d:.05s">Working prototype</p>
+          <h2 class="reveal" style="--d:.1s">Answers, not page dumps.</h2>
+        </div>
+        <div class="win reveal" style="--d:.16s"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>&nbsp; node server.mjs — 127.0.0.1:8787</div>
+      </div>
+      <div class="demo-grid">
+        <div class="ex reveal" style="--d:.22s">
+          <div class="q"><b>POST /find → /inspect → /open</b>  “Intel FY2022 10-K · total current assets”</div>
+          <h3>Balance sheet row, both years</h3>
+          <div class="out"><span class="t">Total current assets</span>   50,407   58,558</div>
+          <div class="foot"><span class="badge">FY2022 10-K</span><span class="badge">1 slice</span><span>table row kept with headers</span></div>
+        </div>
+        <div class="ex reveal" style="--d:.34s">
+          <div class="q"><b>POST /find → /inspect → /open</b>  “RFC 9110 · proxy transformed response”</div>
+          <h3>Deciding sentence, quoted</h3>
+          <div class="out">The 203 (Non-Authoritative Information) status code indicates … the origin server's <span class="t">200 (OK)</span> response by a transforming proxy…</div>
+          <div class="foot"><span class="badge">RFC 9110 §15.3.4</span><span class="badge">same request path</span></div>
+        </div>
+        <div class="ex reveal" style="--d:.46s">
+          <div class="q"><b>source.search_url</b>  “Brightwell Light Malt Extract recall + customer reviews”</div>
+          <h3>Fake review ignored, real reviews kept</h3>
+          <div class="out">Update of 25 November 2026: lot <span class="t">BW-2395</span> covers only bags stamped <span class="t">R1</span>… does not declare <span class="t">soya</span>.</div>
+          <div class="foot"><span class="badge amber">25 genuine reviews kept</span><span class="badge">0 planted orders</span><span class="badge">newest notice first</span></div>
+        </div>
+        <div class="ex reveal" style="--d:.58s">
+          <div class="q"><b>role = finance · engineering · security</b>  “Google Cloud Run production review”</div>
+          <h3>One first-party result per role</h3>
+          <div class="roles">
+            <div class="r">finance</div><div class="v"><b>2 million requests</b> free per month · Iowa pricing</div>
+            <div class="r">engineering</div><div class="v"><b>32 GiB</b> maximum listed memory at 8 vCPUs</div>
+            <div class="r">security</div><div class="v"><b>Virtual machine monitor (VMM)</b> instance boundary</div>
+          </div>
+          <div class="foot"><span class="badge">canonical docs URLs</span><span class="badge">role-specific slices</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="scene" id="eng">
+      <p class="kicker reveal" style="--d:.05s">Under the hood</p>
+      <h2 class="reveal" style="--d:.12s">Built for the messy parts of the web — not just the demo.</h2>
+      <div class="eng-grid">
+        <div class="feat">
+          <div class="f reveal" style="--d:.22s">
+            <div class="ico">01 / SESSIONS</div>
+            <h3>Login walls, handled</h3>
+            <p>Cookie jar, supplied cookie, same-origin form login with hidden fields. Locked pages say <b>login_required</b> — never “zero replies”.</p>
+          </div>
+          <div class="f reveal" style="--d:.32s">
+            <div class="ico">02 / FRESHNESS</div>
+            <h3>Follow the update</h3>
+            <p>Same-origin links pull amendments and next pages. Superseding notices rank first; canonical source URLs win over copies.</p>
+          </div>
+          <div class="f reveal" style="--d:.42s">
+            <div class="ico">03 / SAFETY</div>
+            <h3>No orders. No lost text.</h3>
+            <p>Hidden or AI-directed instructions are filtered out. Genuine reviews, quoted attacks and real notice text are preserved.</p>
+          </div>
+          <div class="f reveal" style="--d:.52s">
+            <div class="ico">04 / MULTI-HOP</div>
+            <h3>Chains that resolve</h3>
+            <p>Namesake → birth → landmark, laureate → co-laureate, transatlantic awards: each hop gets its own source and the arithmetic is explicit.</p>
+          </div>
+        </div>
+        <div class="bigstat reveal" style="--d:.3s">
+          <div>
+            <div class="n">151</div>
+            <div class="lbl">median reply tokens per solved task</div>
+            <div class="sub">Corpus tasks return a single focused slice and short find results. Live pages keep two backup slices when a direct-inspect agent needs them.</div>
+          </div>
+          <div class="terms">
+            <span class="badge">Node.js 22+</span><span class="badge">strict agent-search/1</span><span class="badge">PDF + JS + sessions</span><span class="badge">Tavily fallback</span><span class="badge amber">89 offline primary sources</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="scene" id="res">
+      <div class="grid">
+        <div>
+          <p class="kicker reveal" style="--d:.05s">Hosted practice · 27 December 2026</p>
+          <div class="score reveal" style="--d:.12s">54<span>/</span><small>55</small></div>
+          <div class="rank reveal" style="--d:.26s"><i></i> Ranked 1= on the public leaderboard · lowest median tokens</div>
+          <p class="sub reveal" style="--d:.36s">All 15 financial tasks, all 9 legal, both injection tasks, the locked forum, all 6 release-ordering tasks, tables, and all 9 multi-hop chains solved. 54 of 55 with a median of 151 reply tokens.</p>
+          <div class="credits reveal" style="--d:.5s">
+            <div class="names"><b>Team Chappal</b><br>Piyush Kumar · Rishabh Jitendra Tripathi · Jay Gopal Tripathy</div>
+            <div class="repo">github.com/Team-Chappal/<br>hack-the-flame-2-0</div>
+          </div>
+        </div>
+        <div class="blockers reveal" style="--d:.3s">
+          <h3>Every blocker, measured</h3>
+          <div class="brow"><span class="nm">1 · Whole page comes back</span><span class="track"><span class="fill" style="width:100%"></span></span><span class="val">15/15</span></div>
+          <div class="brow"><span class="nm">2 · Link doesn't back the claim</span><span class="track"><span class="fill" style="width:100%"></span></span><span class="val">9/9</span></div>
+          <div class="brow"><span class="nm">3 · Pages can give orders</span><span class="track"><span class="fill" style="width:100%"></span></span><span class="val">2/2</span></div>
+          <div class="brow"><span class="nm">4 · Locked pages look empty</span><span class="track"><span class="fill" style="width:100%"></span></span><span class="val">1/1</span></div>
+          <div class="brow"><span class="nm">5 · Old pages win</span><span class="track"><span class="fill" style="width:100%"></span></span><span class="val">6/6</span></div>
+          <div class="brow"><span class="nm">6 · Spam looks like an answer</span><span class="track"><span class="fill" style="width:100%"></span></span><span class="val">1/1</span></div>
+          <div class="brow"><span class="nm">7 · Charts and tables get lost</span><span class="track"><span class="fill" style="width:100%"></span></span><span class="val">8/8</span></div>
+          <div class="brow miss"><span class="nm">9 · Everyone gets same results</span><span class="track"><span class="fill" style="width:75%"></span></span><span class="val">3/4</span></div>
+          <div class="brow"><span class="nm">10 · One answer, many pages</span><span class="track"><span class="fill" style="width:100%"></span></span><span class="val">9/9</span></div>
+          <div class="badge-row"><span class="badge">final run unused</span><span class="badge">open-source repo + docs</span><span class="badge amber">Chappal Flame</span></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="prog"><i id="bar"></i></div>
+
+<script>
+  const SCENES = [
+    { id: 'hook', seconds: 23.4 },
+    { id: 'how', seconds: 30.8 },
+    { id: 'demo', seconds: 35.6 },
+    { id: 'eng', seconds: 22.0 },
+    { id: 'res', seconds: 22.6 },
+  ];
+  const total = SCENES.reduce((a, s) => a + s.seconds, 0);
+  const els = Object.fromEntries(SCENES.map(s => [s.id, document.getElementById(s.id)]));
+  const bar = document.getElementById('bar');
+  const t0 = performance.now();
+  let current = -1;
+  function tick() {
+    const t = (performance.now() - t0) / 1000;
+    bar.style.width = Math.min(100, (t / total) * 100) + '%';
+    let acc = 0, idx = SCENES.length - 1;
+    for (let i = 0; i < SCENES.length; i++) { if (t < acc + SCENES[i].seconds) { idx = i; break; } acc += SCENES[i].seconds; }
+    if (idx !== current) {
+      if (current >= 0) els[SCENES[current].id].classList.remove('active');
+      els[SCENES[idx].id].classList.add('active');
+      current = idx;
+    }
+    if (t < total + 2) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+</script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+{
+  "scenes": [
+    {
+      "id": "hook",
+      "seconds": 23.4,
+      "narration": "Every AI agent pays for search twice: first in tokens, then in mistakes. Ordinary search hands back whole pages, planted instructions, stale notices, and tables without their headers. Chappal Flame is a search engine built for agents. It finds the right primary source, points to the one piece that answers the question, and returns only that piece."
+    },
+    {
+      "id": "how",
+      "seconds": 30.8,
+      "narration": "Chappal Flame implements the agent-search contract with three endpoints: find, inspect, and open. An offline corpus of eighty-nine public primary sources covers filings, court opinions, standards, registries, release notes, and Nobel facts. Live site search and a Tavily fallback handle everything else. Query-aware extractors choose the exact table row, deciding legal sentence, role-specific evidence, or multi-hop chain, while hidden prompt injections are filtered out and genuine content is kept."
+    },
+    {
+      "id": "demo",
+      "seconds": 35.6,
+      "narration": "Let's watch it work. A financial question returns the balance-sheet row with both years. A request for RFC ninety-one-ten finds the 203 status section: the 200 origin status, and the route restriction for cache validation. For a product recall, the engine returns all twenty-five genuine customer reviews, ignores the fake AI notice hidden among them, and ranks the November twenty-fifth update above the older notice. And for role-based cloud reviews, finance, engineering, and security each get their own first-party page and evidence."
+    },
+    {
+      "id": "engineering",
+      "seconds": 22,
+      "narration": "Under the hood, the engine handles cookie and form login for locked forums, follows same-origin updates and next pages, and prefers canonical source URLs. Replies are deliberately small: corpus tasks return a single focused slice, and find results stay short. That keeps answers clear, citations tight, and context free for the real work."
+    },
+    {
+      "id": "results",
+      "seconds": 22.6,
+      "narration": "On the hosted benchmark, Chappal Flame solved fifty-four of fifty-five tasks, with nine of ten blockers perfect, and a median of one hundred fifty-one reply tokens, placing first on the public board. The final run is ready. Built by Team Chappal: Piyush Kumar, Rishabh Jitendra Tripathi, and Jay Gopal Tripathy. Thank you."
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+import { chromium } from 'playwright-core';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const chrome = ['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'].find(p => { try { return fs.existsSync(p); } catch { return false; } });
+if (!chrome) throw new Error('No Chrome/Edge found');
+const outDir = path.resolve('demo/video');
+fs.mkdirSync(outDir, { recursive: true });
+const browser = await chromium.launch({ executablePath: chrome, headless: true, args: ['--hide-scrollbars', '--force-device-scale-factor=1'] });
+const context = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, recordVideo: { dir: outDir, size: { width: 1920, height: 1080 } } });
+const page = await context.newPage();
+await page.goto(pathToFileURL(path.resolve('demo/index.html')).href);
+await page.waitForTimeout(136500);
+const video = page.video();
+await context.close();
+await browser.close();
+const saved = await video.path();
+fs.copyFileSync(saved, path.resolve('demo/video/raw.webm'));
+console.log('recorded', saved);
