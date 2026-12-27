@@ -13,7 +13,7 @@ The team's active `agent-search/1` engine is **[`chappal-flame/`](./chappal-flam
 - **Latest hosted practice:** **54 / 55 solved**, median **136 reply tokens** (27 Dec 2026; **ranked #1** on the public board with the lowest median tokens among all 54/55 engines; only B9-5 unsolved - see [`chappal-flame/README.md`](./chappal-flame/README.md) for the run history).
 - **Run it:** `cd chappal-flame && npm ci && npm start` (or `MODE=check ENGINE_CMD="node server.mjs" PORT=8787 bash run-benchmark.sh`).
 - **Full docs:** [`chappal-flame/README.md`](./chappal-flame/README.md).
-- **Demo video (2m14s):** [`chappal-flame/demo/chappal-flame-demo.mp4`](./chappal-flame/demo/chappal-flame-demo.mp4).
+- **Demo video (2m14s):** [`chappal-flame/demo/chappal-flame-demo.mp4`](./chappal-flame/demo/chappal-flame-demo.mp4) · [direct MP4 link](https://github.com/Team-Chappal/hack-the-flame-2-0/releases/download/demo-v1/chappal-flame-demo.mp4).
 - **Short project write-up:** [`chappal-flame/WRITEUP.md`](./chappal-flame/WRITEUP.md).
 
 The original Python starter (`server.py`) and the `sieve/` package remain in the repository for reference and experiments.

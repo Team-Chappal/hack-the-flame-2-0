@@ -7,7 +7,7 @@ Chappal Flame is Team Chappal's search engine for AI agents, built for **Hack th
 - `POST /open` — return one requested slice verbatim (capped well below the 256 KiB limit)
 - `GET /health` — liveness probe
 
-**Project hand-in:** [demo video (2m14s)](./demo/chappal-flame-demo.mp4) · [short write-up](./WRITEUP.md)
+**Project hand-in:** [demo video (2m14s)](./demo/chappal-flame-demo.mp4) ([release asset](https://github.com/Team-Chappal/hack-the-flame-2-0/releases/download/demo-v1/chappal-flame-demo.mp4)) · [short write-up](./WRITEUP.md)
 
 ## Results
 
